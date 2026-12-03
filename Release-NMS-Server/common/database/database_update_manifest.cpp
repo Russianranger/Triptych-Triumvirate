@@ -1,4 +1,5 @@
 #include "database_update.h"
+#include "trasc_merc_content.inc"
 
 std::vector<ManifestEntry> manifest_entries = {
 	ManifestEntry{
@@ -7394,6 +7395,15 @@ CREATE TABLE IF NOT EXISTS `character_achievement_pending_updates` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 )",
 		.content_schema_update = false
+	},
+	ManifestEntry{
+		.version = 9333,
+		.description = "20261203_trasc_missing_content_prerequisites",
+		.check = "SELECT 1",
+		.condition = "match",
+		.match = "1",
+		.sql = kTrascMissingMercContent,
+		.content_schema_update = false,
 	},
 // -- template; copy/paste this when you need to create a new entry
 //	ManifestEntry{

@@ -178,7 +178,7 @@ bool DatabaseUpdate::UpdateManifest(
 						e.description
 					);
 
-					if (!has_migration && e.force_interactive) {
+					if (e.force_interactive) {
 						force_interactive = true;
 					}
 				}
@@ -207,7 +207,7 @@ bool DatabaseUpdate::UpdateManifest(
 			LogInfo("{}", Strings::Repeat("-", BREAK_LENGTH));
 		}
 
-		if (force_interactive && !std::getenv("FORCE_INTERACTIVE")) {
+		if (!missing_migrations.empty() && force_interactive && !std::getenv("FORCE_INTERACTIVE")) {
 			LogInfo("{}", Strings::Repeat("-", BREAK_LENGTH));
 			LogInfo("Some migrations require user input. Running interactively");
 			LogInfo("This is usually due to a major change that could cause data loss");
@@ -243,9 +243,14 @@ bool DatabaseUpdate::UpdateManifest(
 			}
 		}
 
-		for (auto &m: missing_migrations) {
+		// Preview checks may depend on tables/rows created by earlier entries.
+		// Recheck every candidate in version order against the now-current schema.
+		for (int m = version_low + 1; m <= version_high; ++m) {
 			for (auto &e: entries) {
 				if (e.version == m) {
+					if (!ShouldRunMigration(e, GetQueryResult(e))) {
+						continue;
+					}
 					bool errored_migration = false;
 
 					auto r = (e.content_schema_update ? m_content_database : m_database)->QueryDatabaseMulti(e.sql);

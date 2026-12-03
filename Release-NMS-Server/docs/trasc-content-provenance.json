@@ -1,0 +1,73 @@
+{
+  "merc_tables": {
+    "merc_armorinfo": {
+      "statements": 2,
+      "sha256": "1b1215d118e8b66cee5f891c036ad2240596c0f72f1c7b8a4833fb6f01282c6b"
+    },
+    "merc_inventory": {
+      "statements": 2,
+      "sha256": "9cb4329f9f01a95d387989b4db5a24bfb823952afc9da89e1d4188dc4084c2f3"
+    },
+    "merc_merchant_entries": {
+      "statements": 2,
+      "sha256": "54ef0c64cb128f62d5b283fd869b080baab458a9cd114eb99da460c08475a997"
+    },
+    "merc_merchant_template_entries": {
+      "statements": 2,
+      "sha256": "955a08d3aa5905f30848ea7c14124bf337fbf1968f250990cb0575135926d0e3"
+    },
+    "merc_merchant_templates": {
+      "statements": 2,
+      "sha256": "8a24f5b78f89cdde9d480cdf32dd7757c71fdc93f896d0b8293cf53386b9ba70"
+    },
+    "merc_name_types": {
+      "statements": 2,
+      "sha256": "ccd0f6516a35a2aa9bd1b5969649ccdaf48d83f256df2f81464d178e61d60f3e"
+    },
+    "merc_npc_types": {
+      "statements": 2,
+      "sha256": "0985cf3b198bbc7013bdd8cd84136c4e42c71e35813e9e965cabd9ca1f107831"
+    },
+    "merc_spell_list_entries": {
+      "statements": 2,
+      "sha256": "a01d61444df0de72508b772c9357c614b1f53d008e7279b3146e54591881c208"
+    },
+    "merc_spell_lists": {
+      "statements": 2,
+      "sha256": "8616043e080b1b2bfb782ec8fe430ee3846c400ad859fe8e724a7c6def361c25"
+    },
+    "merc_stance_entries": {
+      "statements": 2,
+      "sha256": "ef7817fd92da3faaae508f19dc44093d20214c87a87c662ca78c039eaa3dd73d"
+    },
+    "merc_stats": {
+      "statements": 7,
+      "sha256": "54435f66c72b8caaf6024905aad073499330da3f90f35cbdf7e26a74b7382e3b"
+    },
+    "merc_subtypes": {
+      "statements": 2,
+      "sha256": "0bab4e19135d18a3b717fc64b7efbee924a6fb1ae2f8f979c8eda4e371652ba7"
+    },
+    "merc_templates": {
+      "statements": 2,
+      "sha256": "9e66a36b4d00fe8be72f122ce211b9ae5b404e3e76888c30f1e03df8449dee39"
+    },
+    "merc_types": {
+      "statements": 2,
+      "sha256": "66300da109e473c4ec4773d029716fb177d39aaa1053a9ee4ff70317b1537a80"
+    },
+    "merc_weaponinfo": {
+      "statements": 2,
+      "sha256": "5077680d250f754640ce38873cb57da4b5956c990f34c968016d003b5adffca3"
+    }
+  },
+  "catalog_rows": {
+    "achievements": 6906,
+    "achievement_components": 33866,
+    "achievement_category_associations": 6970,
+    "achievement_categories": 292,
+    "achievement_criteria": 4026,
+    "achievement_associations": 6088
+  },
+  "include_sha256": "2bdf995d721455d9feba5185e60619bdc4b629b8cde7048b3d536919c462cec8"
+}
