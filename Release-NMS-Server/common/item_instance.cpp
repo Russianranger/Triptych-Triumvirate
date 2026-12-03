@@ -1142,7 +1142,10 @@ void EQ::ItemInstance::ScaleItem() {
 	// check these..some may not need to be modified (really need to check all stats/bonuses)
 	//m_scaledItem->SkillModValue = (int32)((float)m_item->SkillModValue*Mult);
 	//m_scaledItem->BaneDmgAmt = (int8)((float)m_item->BaneDmgAmt*Mult);	// watch (10 entries with charmfileid)
-	m_scaledItem->BardValue = (int32)((float)m_item->BardValue*Mult);		// watch (no entries with charmfileid)
+	// Instrument mods are deliberately not scaled (Fabled-Loot-Design.xlsx:
+	// "instrument mod = regular x 1.3 (NOT scaled)") - the base row already
+	// carries the final value, e.g. Fabled Selo`s Drums of the March (900108).
+	m_scaledItem->BardValue = m_item->BardValue;
 	m_scaledItem->ElemDmgAmt = (uint8)((float)m_item->ElemDmgAmt*Mult);		// watch (no entries with charmfileid)
 	m_scaledItem->Damage = (uint32)((float)m_item->Damage*Mult);			// watch
 
@@ -2169,6 +2172,7 @@ void EQ::ItemInstance::SetEvolveEquipped(const bool in) const
 		return;
 	}
 
+	const bool was_equipped = m_evolving_details.equipped != 0;
 	m_evolving_details.equipped = in;
 	if (in && !GetTimers().contains("evolve")) {
 		SetTimer("evolve", RuleI(EvolvingItems, DelayUponEquipping));
@@ -2176,7 +2180,18 @@ void EQ::ItemInstance::SetEvolveEquipped(const bool in) const
 	}
 
 	if (in) {
-		GetTimers().at("evolve").SetTimer(RuleI(EvolvingItems, DelayUponEquipping));
+		// A redundant re-mark of an already-equipped item must not restart
+		// the equip window: inventory paths re-mark worn evolving items
+		// repeatedly, which kept the 30s delay permanently fresh and blocked
+		// every accrual. Only a genuine unequip -> equip transition re-arms;
+		// the unequip path disables the timer, and a disabled timer still
+		// sits in the map, so the previous equipped flag is what separates a
+		// transition from a re-mark. (Callers that mark false and then true in
+		// the same breath - _PutItem, DoLootChecks, the swap paths - therefore
+		// still re-arm; the zone's delay latch is what makes that harmless.)
+		if (!was_equipped) {
+			GetTimers().at("evolve").SetTimer(RuleI(EvolvingItems, DelayUponEquipping));
+		}
 		return;
 	}
 

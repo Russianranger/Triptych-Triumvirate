@@ -1,5 +1,6 @@
 #include <dinput.h>
 #include "IDirectInputDevice8Hook.h"
+#include "nms_window.h"
 
 static bool mSpaceKeyState = false;
 static bool mLastSpaceKeyState = false;
@@ -70,6 +71,26 @@ HRESULT STDMETHODCALLTYPE IDirectInputDevice8Hook::GetDeviceState(DWORD p0, LPVO
 {
 	// Forward call
 	HRESULT hResult = m_pDIDevice->GetDeviceState(p0, p1);
+
+	// NMS script windows: the game polls the keyboard here (immediate mode) as
+	// well as through GetDeviceData, and some states only ever show up here --
+	// which is why Snake never saw an arrow key. Watch the 256-byte keyboard
+	// state for new presses, feed them to the capture window, and blank the
+	// ones it consumes so the character does not also move.
+	if (SUCCEEDED(hResult) && p1 && p0 == 256 && m_isKeyboard &&
+		NMSWin::Manager::Get().KeyCaptureActive()) {
+		static uint8_t s_prev[256] = {0};
+		uint8_t* state = static_cast<uint8_t*>(p1);
+		for (int i = 0; i < 256; i++) {
+			const bool down = (state[i] & 0x80) != 0;
+			if (down && !s_prev[i]) {
+				if (NMSWin::Manager::Get().FeedKey(static_cast<uint32_t>(i), true)) {
+					state[i] = 0; // consumed: keep it away from the game
+				}
+			}
+			s_prev[i] = down;
+		}
+	}
 	return hResult;
 }
 
@@ -77,12 +98,43 @@ HRESULT STDMETHODCALLTYPE IDirectInputDevice8Hook::GetDeviceData(DWORD p0, LPDID
 {
 	// Forward call
 	HRESULT hResult = m_pDIDevice->GetDeviceData(p0, p1, p2, p3);
+
+	// NMS script windows: while a key-capture window is open, feed the
+	// keyboard entries to it and drop the ones it consumes so the game never
+	// sees them (arrows/letters go to Snake, typing goes to input boxes, ...)
+	// KEYBOARD DEVICE ONLY: mouse DIMOFS offsets (X=0, Y=4, Z=8) overlap the
+	// low keyboard scan codes, so filtering the mouse device here used to eat
+	// the mouse's Y-axis data as fake digit keypresses -- cursor hit-testing
+	// broke and every click landed nowhere while a capture window was open.
+	if (SUCCEEDED(hResult) && p1 && p2 && *p2 > 0 && NMSWin::Manager::Get().KeyCaptureActive()) {
+		if (!m_isKeyboard) {
+			return hResult;
+		}
+
+		DWORD kept = 0;
+		for (DWORD i = 0; i < *p2; i++) {
+			bool down = (p1[i].dwData & 0x80) != 0;
+			if (NMSWin::Manager::Get().FeedKey(p1[i].dwOfs, down)) {
+				continue; // consumed: do not forward to the game
+			}
+			p1[kept++] = p1[i];
+		}
+		*p2 = kept;
+	}
+
 	// Return result
 	return hResult;
 }
 
 HRESULT STDMETHODCALLTYPE IDirectInputDevice8Hook::SetDataFormat(LPCDIDATAFORMAT p0)
 {
+	// The keyboard's data format is the 256-byte DIK array. Using this instead of
+	// a GUID compare keeps the capture/suppression working when the game creates
+	// its keyboard device through a GUID alias (GUID_SysKeyboardEm and friends),
+	// which is why the character kept walking while Snake was open.
+	if (p0) {
+		m_isKeyboard = (p0->dwDataSize == 256);
+	}
 	return m_pDIDevice->SetDataFormat(p0);
 }
 

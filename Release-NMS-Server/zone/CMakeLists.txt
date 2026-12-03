@@ -26,6 +26,7 @@ SET(zone_sources
     client_mods.cpp
     client_packet.cpp
     client_process.cpp
+    client_spirit_shroud.cpp
     combat_record.cpp
     corpse.cpp
     ../common/data_bucket.cpp
@@ -115,8 +116,20 @@ SET(zone_sources
     titles.cpp
     nms_waypoints.cpp
     nms_vault.cpp
+    nms_craft_hoard.cpp
+    nms_tome_hoard.cpp
+    nms_loot_offers.cpp
+    nms_starvation.cpp
     nms_lon_session.cpp
+    nms_friendship.cpp
+    nms_marriage.cpp
     nms_housing.cpp
+    nms_housing_actors.cpp
+    nms_housing_service.cpp
+    nms_housing_portal.cpp
+    nms_housing_trophies.cpp
+    nms_housing_pets.cpp
+    nms_window.cpp
     tradeskills.cpp
     trading.cpp
     trap.cpp
@@ -340,6 +353,8 @@ set(gm_command_sources
     gm_commands/advnpcspawn.cpp
     gm_commands/aggrozone.cpp
     gm_commands/ai.cpp
+    gm_commands/craft.cpp
+    gm_commands/tome.cpp
     gm_commands/appearance.cpp
     gm_commands/appearanceeffects.cpp
     gm_commands/attack.cpp
@@ -409,12 +424,15 @@ set(gm_command_sources
     gm_commands/lootsim.cpp
     gm_commands/loc.cpp
     gm_commands/logs.cpp
+    gm_commands/map.cpp
+    gm_commands/marriage.cpp
     gm_commands/makepet.cpp
     gm_commands/memspell.cpp
     gm_commands/merchantshop.cpp
     gm_commands/modifynpcstat.cpp
     gm_commands/movechar.cpp
     gm_commands/movement.cpp
+    gm_commands/multiclass.cpp
     gm_commands/myskills.cpp
     gm_commands/mysql.cpp
     gm_commands/mystats.cpp
@@ -475,6 +493,7 @@ set(gm_command_sources
     gm_commands/suspendmulti.cpp
     gm_commands/takeplatinum.cpp
     gm_commands/task.cpp
+    gm_commands/taskcredit.cpp
     gm_commands/traindisc.cpp
     gm_commands/tune.cpp
     gm_commands/undye.cpp
@@ -485,6 +504,7 @@ set(gm_command_sources
     gm_commands/untraindisc.cpp
     gm_commands/untraindiscs.cpp
     gm_commands/vault.cpp
+    gm_commands/nmsloot.cpp
     gm_commands/wc.cpp
     gm_commands/worldshutdown.cpp
     gm_commands/worldwide.cpp

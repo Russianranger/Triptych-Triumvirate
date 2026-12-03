@@ -257,6 +257,8 @@ RULE_BOOL(Mercs, AllowMercSuspendInCombat, true, "Allow merc suspend in combat")
 RULE_BOOL(Mercs, MercsIgnoreLevelBasedHasteCaps, false, "Ignores hard coded level based haste caps.")
 RULE_INT(Mercs, MercsHasteCap, 100, "Haste cap for non-v3(over haste) haste")
 RULE_INT(Mercs, MercsHastev3Cap, 25, "Haste cap for v3(over haste) haste")
+RULE_INT(Mercs, BaseMercenaries, 3, "Owned mercenary contract slots granted before purchases (RoF2 only).")
+RULE_INT(Mercs, MaxMercenaries, 11, "Maximum owned mercenary contracts per character after purchases (RoF2 only; clamped to compiled roster capacity). One active at a time.")
 RULE_CATEGORY_END()
 
 RULE_CATEGORY(Guild)
@@ -294,6 +296,7 @@ RULE_CATEGORY(Pets)
 RULE_REAL(Pets, AttackCommandRange, 300.0000000000000, "Range at which a pet will respond to attack commands")
 RULE_BOOL(Pets, UnTargetableSwarmPet, true, "Setting whether swarm pets should be targetable")
 RULE_REAL(Pets, PetPowerLevelCap, 99.0, "Maximum number of levels a player pet can go up with pet power")
+RULE_BOOL(Pets, ScaleExcessPetPower, true, "Pet power above the strongest pets table row for a pet type scales that pet's HP, AC, damage and level, like a -1 row does")
 RULE_BOOL(Pets, LivelikeBreakCharmOnInvis, true, "Default: true will break charm on any type of invis (hide/ivu/iva/etc) false will only break if the pet can not see you (ex. you have an undead pet and cast IVU")
 RULE_BOOL(Pets, ClientPetsUseOwnerNameInLastName, true, "Disable this to keep client pet's last names from being owner_name's pet")
 RULE_BOOL(Pets, CanTakeNoDrop, true, "Setting whether anyone can give no-drop items to pets")
@@ -1203,14 +1206,21 @@ RULE_REAL(EvolvingItems, PercentOfGroupExperience, 0.1000000014901, "Percentage 
 RULE_REAL(EvolvingItems, PercentOfRaidExperience, 0.1000000014901, "Percentage of raid experience allocated to evolving items that require experience.")
 RULE_INT(EvolvingItems, DelayUponEquipping, 30000, "Delay in ms before an evolving item will earn rewards after equipping.  Default is 30000ms or 30s.")
 RULE_BOOL(EvolvingItems, DestroyAugmentsOnEvolve, false, "If this is enabled, any augments in an item will be destroyed when the item evolves. Otherwise, send augments to the player via the parcel system (requires that the Parcel System be enabled).")
+RULE_INT(EvolvingItems, MaxActiveEvolvingItems, 3, "Maximum number of evolving items a character may keep activated at once (0 = unlimited). Items at their final evolve tier do not count - they no longer earn progression. Activating past the cap deactivates the least-progressed active item to make room.")
+RULE_BOOL(EvolvingItems, TabExcludeInventoryItems, true, "Hide bag/bank items from the Evolution tab - only worn equipment and their socketed augments list. Delivered to the client dll at zone-in.")
+RULE_REAL(EvolvingItems, EnergyRateFloorTier2, 0.25, "Smallest percentage of an evolving item's bar a white con awards once the item is at chain stage 2 or higher. Replaces the orb curve's Custom:PowerSourceItemTier2RateFloor (0.075) for native evolving items only, so the two systems tune apart. At 0.075 a stage-2 item gained exactly 1/10 of the same family's stage-1 item, which is invisible in the tab's integer percentage.")
 RULE_CATEGORY_END()
 
 RULE_CATEGORY(Custom)
 // Multiclassing Engine
 RULE_BOOL(Custom, 	ServerAuthStats, 						true, "Enable this rule in order to send explicit client updates. Requires client dll.")
+RULE_BOOL(Custom, 	BazaarExileUnauthedClients, 			false, "Clients that fail the dinput8 auth handshake (ServerAuthStats) are warned ~1 minute, then exiled to the Bazaar and nagged if they linger there. false = keep the handshake, but only a harmless once-per-zone-in warning; the client keeps playing wherever it is.")
 RULE_BOOL(Custom, 	MulticlassingEnabled, 					true, "Enable this to enable all multiclass-related tweaks. Requires ServerAuthStats and UseDynamicAATimers for full functionality.")
 RULE_BOOL(Custom, 	UseDynamicAATimers, 					true, "Enable using dynamic AA timers. Required to deconflict multiclass AA timers")
 RULE_BOOL(Custom, 	DedupeAALines, 							true, "Collapse duplicate AA lines that share a name, showing and granting only the strongest line per name.")
+RULE_INT(Custom, 	MaxPlayerClasses, 						3,		"Highest number of classes a character may hold. Read by #multiclass, Client::AddExtraClass, NMS_multiclass_utils.pl and the class trainers; #multiclass forceadd can exceed it.")
+// Class tab (OP_HeroRequest) economy. Staff skip both this fee and the class cap.
+RULE_INT(Custom, 	HeroClassChangeCost, 					40000,	"Platinum charged to a player for one class add or remove through the client Class tab (OP_HeroRequest 0x1401). Default 40000 = the platinum equivalent of Big Bird's 10 Triune of Fate (1 ToF = 4000 plat). Staff (GM flag or GMAdmin+) are exempt from the fee and from MaxPlayerClasses. 0 = free. Quest/guildmaster/Big Bird paths are unaffected.")
 
 // Fellowships (native RoF2; see docs/rof2-fellowship.md)
 RULE_BOOL(Custom, 	Fellowships, 						false, 	"Enable the RoF2 fellowship system: membership, roster window, /fsay chat, campsites and vitality.")
@@ -1219,10 +1229,35 @@ RULE_BOOL(Custom, 	FellowshipVitality, 				true, 	"Enable fellowship vitality XP
 RULE_INT(Custom, 	FellowshipCampMembers, 				2, 		"Living fellowship members, including the camper, that must be within 100 units and out of combat to create a campsite. Clamped to 1-12; the native client may still gate its Camp button on its own threshold.")
 RULE_INT(Custom, 	FellowshipRosterClass, 				0, 		"Which class the native fellowship roster shows for a multiclass character (the row has room for one). 0 = earliest class in the game's order, 1 = latest, 2 = the character's base class, 3 = the class bitmask encoded for the NMS client (id 1000+mask), which renders every class.")
 
+// Friendship consider: player targets on the considerer's /friend list con
+// Amiably on the wire. Compiled default; no rule_values row is required. The
+// client still renders its own player con until the dinput8 display hook lands.
+RULE_BOOL(Custom, 	FriendConsiderAmiable, 				true, 	"Consider characters on your friends list as Amiably. Player targets only.")
+
+// Spouse consider: the target whose charid matches the NMS_MarriageSpouse
+// character data bucket cons Ally, and every client also gets the beloved line.
+// Compiled default; no rule_values row is required.
+RULE_BOOL(Custom, 	SpouseConsiderAlly, 					true, 	"Consider your spouse as Ally and show the beloved line. Player targets only; the spouse is the NMS_MarriageSpouse data bucket.")
+
+// NMS windows / arcade (script-drawn client windows; see zone/nms_window.h)
+RULE_BOOL(Custom, 	NMSWindowEnabled, 					true, 	"Enable the NMSWindow script API (client:NMSWindowOpen etc). Clients without the patched dinput8.dll automatically get the plain-text chat fallback. Requires client dll for real windows.")
+RULE_INT(Custom, 	NMSWindowMaxWindows, 				8, 		"Maximum NMS windows a single player may have open at once. NMSWindowOpen refuses beyond this.")
+RULE_INT(Custom, 	NMSWindowMaxTickers, 				20, 	"Maximum ticker (fast-updating) NMS windows per zone process. NMSWindowOpen with the ticker flag refuses beyond this.")
+RULE_INT(Custom, 	NMSWindowMaxEventsPerSec, 			30, 	"Window input events (buttons/keys/inputs) handled per player per second; excess events are dropped.")
+RULE_INT(Custom, 	NMSWindowMaxPacketsPerSec, 			60, 	"Window data packets sent per player per second; NMSWindowSend returns false while queued past this so scripts can retry next tick.")
+RULE_INT(Custom, 	NMSWindowCanvasPieces, 				290, 	"Maximum canvas draw pieces per game frame; the arcade library enforces this budget and the client renderer caps at the same count.")
+RULE_BOOL(Custom, 	NMSVaultScriptPanel, 				false, 	"Render the Nautilus Vault as the NMSWindow script panel (live-NMS style boxes). false = the classic native list window fed by VAULTDATA lines. Needs NMSWindowEnabled as well when true.")
+RULE_BOOL(Custom, 	NMSVaultBattleClicky, 				true, 	"Enable the Nautilus Vault BattleClicky page (slots 88-97): a hostile clicky (single-target or area) parked there fires at a new target on the owner's first melee, ranged, combat-ability or damaging-spell action against it, unless the target is mezzed, charmed, feared or fleeing. Each clicky still respects its item recast.")
+
 // Spirit Shrouds
 RULE_BOOL(Custom, 	ShroudsEnabled, 						true, "Enable the spirit-shroud system (Shrouds window and shroud forms).")
-RULE_INT(Custom, 	ShroudLiveMode, 						0, "Bitmask for live-like shroud AAs / monster points: 1 = profile block 0x00 shroud flag, 2 = profile block 0x4FC0 shroud-state flag, 4 = live-like strip (display gear/spellbook/AA swap) + monster points + shroud AA purchases (categories 3/4), 8 = server-authoritative client shroud flag (writes the state dword at profile block 0x350C; requires the patched dinput8.dll that retargets the store at eqgame+0x579253 from BaseProfile+0x3408 to +0x340C). Recommended 12.")
+RULE_INT(Custom, 	ShroudLiveMode, 						0, "Bitmask for live-like shroud AAs / monster points. Only bit 4 is live: 4 = live-like strip (display gear/spellbook/AA swap) + monster points + shroud AA purchases (categories 3/4). Bits 1, 2 and 8 described fields of the old runtime OP_Shroud profile block and are inert since form changes became a zone-in profile swap (2026-11-15); the client no longer needs any shroud patch. Recommended 4.")
 RULE_INT(Custom, 	ShroudMonsterPointScale, 				100, "Percent multiplier applied to the monster-point grant for a shroud form (100 = the live guide's baseline ladder: a 10-point starter below level 20, then 32/36/40/45/50/55 at levels 20-45, 78 at 50, 84 at 55, 91 at 60, 97 at 65, 104 at 70). 0 grants no monster points at all (the guide's strict values, where a low-level form's basics are free); the guide's per-form totals otherwise vary by up to about 40 percent, so raise this if the baseline feels stingy.")
+// Native RoF2 Spirit Shroud protocol (ported from the nightstalker6669 e7cb5dc
+// reconstruction). Sits beside the quest-path rules above; both paths share the
+// client surface but never run simultaneously for one character.
+RULE_BOOL(Custom, 	EnableSpiritShrouds, 					false, "Enable the native RoF2 Spirit Shroud window protocol (16-message May 2013 client set) and its spirit_shroud_* catalog/progression storage. Requires the v388 migrations; entry then rides the shroud snapshot path. Legacy quest shrouds (Custom:ShroudsEnabled) are unaffected.")
+RULE_BOOL(Custom, 	AllowTestSpiritShrouds, 				true, "Offer test_only Spirit Shroud templates (starter catalog) while the verified live catalog is incomplete. Nested under Custom:EnableSpiritShrouds.")
 
 // NMS Options
 RULE_BOOL(Custom, 	SuspendGroupBuffs, 						true, 	"Enable this to cause self buffs and group's buffs to not tick down")
@@ -1232,6 +1267,8 @@ RULE_BOOL(Custom, 	UseNMSItemMutations, 					true, 	"Rename items according to N
 RULE_BOOL(Custom, 	ClearRestingDetrimentalEffectsEnabled, 	true, 	"Remove detrimental spell effects from self and pets when OOC regen engages")
 RULE_REAL(Custom, 	ItemExtraSpellAmtMaximumPercentage, 	0.0000000000000, 	"Adjust the maximum effectiveness of Spell Damage and Heal Amount. 0.0 to Disable, 1.0 to allow adding up to the base effect value, 2.0 to allow double effect value, etc.")
 	RULE_INT(Custom,    AbsolutePetLimit, 						9, 	    "Maximum number of permanent pets that a player can control.")
+	RULE_BOOL(Custom,	BardDualCharmPets,						true,	"Allow bards to hold two charmed pets at once, including two copies of the same charm song.")
+	RULE_BOOL(Custom,	EnchanterTwoPets,						true,	"Allow enchanters to hold two pets: either two charms or one charm plus one animation.")
 	RULE_REAL(Custom,	PetPlacementAdjustment,					-0.6000000238419,  	"Adjust pet formation positioning")
 RULE_REAL(Custom,	PetPlacementDistance ,					7.0000000000000,  	"Adjust pet formation positioning")
 RULE_REAL(Custom, 	NonDaggerBackstabMultiplier1H, 			0.800000000000, 	"Multiple Backstabs conducted with not-1hp by this amount")
@@ -1267,6 +1304,45 @@ RULE_INT(Custom, 	PowerSourceTickMs, 					6000, "Tick interval, in milliseconds,
 RULE_BOOL(Custom, 	NautilusVault,						true, "Enable the Nautilus Vault (#vault_*) storage, Proc Locker, clicky autoload, vault bank/merchant, and the Nautilus Vault inventory key. Off = no vault commands, grant, or combat hooks.")
 RULE_BOOL(Custom, 	ProcLockerStacks,					true, "When true, the Nautilus Vault Proc Locker procs independently of the held weapon and its augs (all can proc in one swing). When false, the locker item replaces the held weapon's proc and suppresses its aug procs (reference behavior).")
 RULE_BOOL(Custom, 	ProcLockerModSlots,					true, "When true, Nautilus Vault slots 84-87 (the Foci/Skill Mod placeholders on the Proc Locker page) lend their item's skill mods, instrument mods, and focus effects - never stats or procs. Free-form: any non-container item can be parked, which is how a bard parks a second instrument.")
+
+// Craft Hoard (per-character tradeskill-only storage; Craft tab of the Nautilus Vault window,
+// #craft_* commands, and the loot-offer Craft action)
+RULE_BOOL(Custom, 	CraftHoard,							true, "Enable the Craft Hoard: the tradeskill-only storage behind the Nautilus Vault window's Craft tab (#craft_* commands) and the /nmsloot Craft action. Off = no hoard commands, no Craft tab data, and loot offers refuse the action.")
+RULE_INT(Custom, 	CraftHoardCapacity,					5000, "Maximum distinct stacks (rows) in one character's Craft Hoard. Identical items merge into one stack, so this caps variety, not unit count.")
+
+// Tome Hoard (per-character storage for the droppable tome family; Tome tab of the Nautilus Vault
+// window, #tome_* commands). Accepts "Illegible Tome of <tier> <class> Advancement" for the tiers
+// listed in TomeHoardTiers; the deciphered "Tome of Advancement - ... (tier)" items are not
+// included (add them with the item-name pattern when wanted).
+RULE_BOOL(Custom, 	TomeHoard,							true, "Enable the Tome Hoard: the droppable-tome storage behind the Nautilus Vault window's Tome tab (#tome_* commands). Off = no tome tab data and every deposit refused.")
+RULE_INT(Custom, 	TomeHoardCapacity,					100, "Maximum distinct stacks (rows) in one character's Tome Hoard. Identical tomes merge into one stack, so this caps variety, not unit count.")
+RULE_STRING(Custom, TomeHoardTiers,						"Greater,Exalted,Ascendant", "Tome tiers the Tome Hoard accepts, comma-separated (compiled default: all three drop tiers). Set 'Ascendant' to narrow the tab to Ascendant-tier tomes only.")
+
+// Loot distribution master rule: one switch for every loot style this server runs.
+//   0 = off: native corpse looting, nothing is stripped, no offers exist.
+//   1 = /nmsloot personal offers (needs the v375 table and a loot window client: our dinput8
+//       window or the Hailstone add-on). Copies every recipient; the two emptying bools apply
+//       here only.
+//   2 = instant 1-100 roll per item: every eligible player rolls once, one line per item, the
+//       winner gets a normal offer (Keep/Sell/Tribute/Bank/Vault/Pass still work).
+//   3 = random recipient per item, delivered straight to bags.
+//   4 = the party/raid leader takes every item, delivered straight to bags.
+// Modes 1-4 strip the corpse's loot-table items (quest-added items stay, lootdrop_id 0) and
+// split the corpse coin. Modes 2/3 roll or assign inside the raid loot-policy set
+// (RaidLootType: LeaderOnly, LeaderAndGroupLeadersOnly, LeaderSelected, EntireRaid) plus the
+// credited killer, who can always loot natively. Mode 4 designates the raid leader, then a
+// LeaderSelected looter, then the group leader, then the credited player. Items a recipient
+// cannot hold (bags and cursor full, LORE conflict) go to the next candidate and finally back
+// on the corpse as a quest-style item. Supersedes Custom:NmsLootOffers.
+RULE_INT(Custom, 	LootSystem,							0, "Loot distribution: 0=off (native corpse looting), 1=/nmsloot personal offers, 2=instant 1-100 roll per item with the winner offered it, 3=random recipient per item, 4=party/raid leader takes every item, 5=personal replay rolls: each group member independently replays the loot tape captured at the NPC's spawn (raids exempt; all-or-nothing staging). Modes 1-5 strip the corpse's loot-table items (quest items stay) and split the coin except mode 5, which keeps coin native on the corpse; 2/3 draw from the raid loot-policy set plus the credited killer; 4 is leader, then a selected looter, then the group leader, then the credited player. 1, 2 and 5 need the character_nms_loot_offers table (v375). Supersedes Custom:NmsLootOffers.")
+
+// Pre-LootSystem switch. The loot code no longer reads it; kept declared so existing rule rows
+// (and anything out of tree that still writes it) keep loading. Migration v415 copies its live
+// value into Custom:LootSystem so this server stays on the offers flow.
+RULE_BOOL(Custom, 	NmsLootOffers,						false, "(Superseded by Custom:LootSystem - no longer read.) /nmsloot personal loot offers: on an NPC's death, create offers for the killer and each group or raid member in the zone.")
+RULE_INT(Custom, 	NmsLootOfferExpireSeconds,			300, "Seconds before an unclaimed /nmsloot offer expires (the client countdown)")
+RULE_BOOL(Custom, 	NmsLootEmptyGroupCorpse,			true, "With /nmsloot offers going to 2 or more players, remove the corpse's loot-table items, give every recipient a copy of exactly the items removed (quest-added items stay) and let the emptied corpse decay at once. On by default")
+RULE_BOOL(Custom, 	NmsLootEmptySoloCorpse,				true, "With /nmsloot offers going to a lone player, do the same: remove the corpse's loot-table items, give the player a copy of exactly the items removed, so only one loot source remains (quest-added items stay). On here; upstream defaults it off")
 RULE_REAL(Custom, 	PowerSourceDrainMultiplier, 		1.0000000000000, "Global multiplier applied to Power Source drain rate (set below 1.0 to slow drain).")
 
 // Level-based zone version routing
@@ -1283,6 +1359,7 @@ RULE_REAL(Custom,   FrenzyScaleOnWeaponAmount,				3.0000000000000, "Add weapon d
 RULE_REAL(Custom,   MonkScaleOnWeaponAmount,				0.0000000000000, "Add weapon damage multiplied by this value to strikes & kicks")
 RULE_REAL(Custom,   MonkScaleOnHandFeetQuality,				.5, "Add Damage to strikes and kicks based on hand and foot item quality")
 RULE_BOOL(Custom,   ExcludeTempPetsFromProcChanceSPA,       false, "Enable this rule to prevent SE_ProcChance from affecting procs that spawn temporary pets")
+RULE_BOOL(Custom,   NPCWeaponModelProcs,                    false, "Let an NPC with an empty hand fire the combat proc of the weapon named by its appearance slot (npc_types.d_melee_texture1/2). Proc only: item stats, delay and augments are never applied.")
 RULE_BOOL(Custom,   BypassMulticlassStackConflict,			true, "Allow all of your class spells to stack")
 RULE_BOOL(Custom, 	ApplyPetAAToSwarm, 						true, "Apply 'Pet AAs' to Swarm Pets")
 RULE_INT(Custom, 	StaticInstanceVersion,					255, "Instances with the version will load as StaticInstanceTemplateVersion and have respawns disabled")
@@ -1366,6 +1443,7 @@ RULE_BOOL(Custom,   EnableGlobalLoot,                       true,    "Enable or 
 RULE_BOOL(Custom,   PermanentServerBuffsEnabled,            false,   "Enable or disable permanent server buffs (spells 43002, 43005, 36856, 17779)")
 RULE_BOOL(Custom,   GuideAudit,                             true,    "Enable command auditing for guides/GMs of status 80 or higher.")
 RULE_INT(Custom,    FabledDefaultChance,                    50,      "Percent chance used by #fabled on when no chance is given. Read only at command time, never per spawn.")
+RULE_BOOL(Custom,   RaidTradeskillRewards,                  true,    "Master switch for raid-kill tradeskill skill-ups (quests/plugins/NMS_tradeskill_utils.pl, hooked by global_npc.pl EVENT_KILLED_MERIT). Toggle live: #rules setdb Custom:RaidTradeskillRewards false + #reload rules.")
 RULE_BOOL(Custom,   AllowAllClassesClickItems,              false,   "Allow all classes to click all items regardless of class restrictions on click effects.")
 
 // Legends of Norrath card game (world/lon_service.cpp). The server owns every card; the client's
@@ -1404,6 +1482,23 @@ RULE_STRING(Custom, LoNWebsiteUrl,                          "",      "Legends of
 RULE_STRING(Custom, LoNMOTD,                                "Welcome to Legends of Norrath! Learn the game in Tutorials, build your decks, trade with other players, and good luck at the table.", "Legends of Norrath: the home screen's Message of the Day, sent at card-game login. Plain text (HTML is shown as text). Empty = the box stays blank.")
 RULE_BOOL(Custom,   SoDMercTiers,                           true,    "Seeds of Destruction: theme progression raises the mercenary tier cap (the v89 OG=T2..Rathe=T5 design). Tier 1 is open to everyone; each completed SoD theme (Oceangreen, Kithicor, Kunark/Field of Scale, Rathe) adds one tier, capped at 5. The cap is read from the '<accountid>-sod-merc-tier' data bucket that plugins/NMS_sod_utils.pl keeps current (on every SoD chain-flag change and on zone-in); a missing bucket = Tier 1 only. GMs bypass. Set false for the old global behavior.")
 RULE_BOOL(Custom,   MercBotBrain,                           false,   "Master and Legendary mercenaries (proficiency 3+) think like bots instead of using the stock merc brain: priority-ordered cast dispatch, hate-drop Concussive nukes when aggro looms, roots on fleeing targets, stun-rider nukes, and healer mercs interrupt enemy casts once nobody needs healing. Apprentice/Journeyman keep the stock merc brain regardless. The new spell behaviors also need the v296 merc spell list rows; a tier whose lists lack them simply behaves stock. Fail-closed: false = stock behavior everywhere.")
+RULE_BOOL(Custom,   CurioTraps,                             true,    "The Hoard Remembers: curio click-traps on the veeshan treasure piles/statues/bookcases (doors 601-612) and poair floating crystals/bookcases (doors 601-611). Rolls DTS (Veeshan/Xegony flavor), guardian adds, buff wipe, Color Cloud AOE paralyze, the Drunken Stupor brew spell, port-to-poair, or the bookcase port-to-PoK. Per-char 120s cooldown, GMs exempt. Handlers: quests veeshan/player.pl + poair/player.pl. false = doors click inert.")
+RULE_BOOL(Custom,   StarvationDeath,                        false,   "Nethack-style starvation hunger clock: once hunger_level OR thirst_level hits 0 the clock runs - a massive stat+snare debuff (spell 44036) lands after Custom:StarvationDebuffEQMinutes, the starvation death touch kills after Custom:StarvationDeathEQMinutes, then each resurrect buys Custom:StarvationResGraceEQMinutes before it kills again, up to Custom:StarvationMaxGraceDeaths deaths. REQUIRES Character:EnableFoodRequirement AND Character:EnableHungerPenalties to be true: without them the IsStarved anchor (and the regen stop) never fires and this rule is inert - the zone logs a warning. Eating AND drinking resets everything. GMs, the Bazaar, and characters below Custom:StarvationDeathMinLevel are exempt. Offline time never counts. State persists per character in the NMSStarvation data bucket. false = inert.")
+RULE_INT(Custom,    StarvationDebuffEQMinutes,              2880,    "Starvation clock: EQ-minutes of hunger/thirst at 0 before the Starving stat+snare debuff lands. 2880 = 2 EQ game days (1 EQ day = 1440 EQ minutes = 72 real minutes).")
+RULE_INT(Custom,    StarvationDeathEQMinutes,               4320,    "Starvation clock: EQ-minutes of hunger/thirst at 0 before the starvation death touch. 4320 = 3 EQ game days. Should exceed StarvationDebuffEQMinutes.")
+RULE_INT(Custom,    StarvationResGraceEQMinutes,            1440,    "Starvation clock: EQ-minutes of grace after each starvation death before the death touch fires again. 1440 = 1 EQ game day.")
+RULE_INT(Custom,    StarvationMaxGraceDeaths,               3,       "Starvation clock: total starvation deaths before the loop suspends (the debuff stays, no more deaths) until the character eats AND drinks. 0 = no cap.")
+RULE_INT(Custom,    StarvationDeathMinLevel,                1,       "Starvation clock: characters below this level never accrue it (tutorial protection). 1 = everyone.")
+RULE_BOOL(Custom,   HousingTrophies,                        false,   "RoF2 personal housing trophies: the trophy window (0x51a9 open / 0x4b65 select / 0x756a toggle) activates hidden stat items 68733 (+45 AC, +20 heroic stamina) and 68736 (+400 HP/mana/endurance) while their placed source (68727 Trophy of the Landing, 68730 Trophy of the Giant) stands on the owner's estate. Max one per trophy item per estate; pickup or Store All clears the activation. Free tier: favor_cost is 0 in nms_housing_trophy_benefits -- paid favor billing (upstream reconstructs 75/250) is a separate follow-up and would be refused while absent. Fail-closed: false = the three opcodes stay unimplemented log-only. Seeded live by the v465 rule_values row.")
+RULE_BOOL(Custom,   HousingPets,                            false,   "RoF2 housing pets: a placed interior pet-profile item (nms_housing_placeable.pet_race set -- v466 seeds Holgresh 77408, Black Bear Cub 107152, White Nag Harness 51801) spawns a bound noncombat actor (0x21ea BindSpawn, row-id GUID) with the native Stay/Walk Around/Run Around/Follow Me/Play Dead item menu (0x51e3, action9 params 16175-16179 -- the label ids double as the client's dbstr category-28 text, no client changes). Interior zones only; containment is the zone bound itself. Owner-present authority revalidated every 5s, commands need the owner within 20 units, Follow drops to Stay when the owner leaves; pickup/Store All despawns. Walk/Run spiral 4-12 units around the placed pose over the collision map. Fail-closed: false = 0x51e3 stays log-only. Seeded live by the v466 rule_values row.")
+
+	// Heroic robes: the eight playable races whose Luclin model has no classic
+	// robe mesh receive a Hero's Forge robe model instead; the other eight
+	// playable races keep their classic robes. Players and robe-textured NPCs.
+	RULE_BOOL(Custom,   HeroicRobeFallback,                   false,  "Enable the Heroic robe fallback: chest items with material 10-16 on the eight robe-less races (barbarian, wood elf, half elf, dwarf, troll, ogre, halfling, Vah Shir) are sent a Hero's Forge robe model. The eight robe-capable races never enter the path. Rollback: set false.")
+	RULE_BOOL(Custom,   HeroicRobeColorMatch,                  true,   "Pick the Heroic robe model nearest to the item's tint colour (weighted RGB). false = always use Custom:HeroicRobeModel, which is useful for catalogue screenshots.")
+	RULE_INT(Custom,    HeroicRobeModel,                       11607,  "Heroic robe model used when Custom:HeroicRobeColorMatch is false or the item has no tint. 11607 = Heroic Argent (gold/cream in game), 11707 Sable, 11807 Purpure, 11907 Azure, 12007 Vert, 12107 Gules.")
+	RULE_BOOL(Custom,   HeroicRobeNpcFallback,                 true,   "Apply the same fallback to NPCs of the eight robe-less races whose npc_types.texture is 10-16 (robe texture). npc_types.herosforgemodel still wins.")
 
 RULE_CATEGORY_END()
 

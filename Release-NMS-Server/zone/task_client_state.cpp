@@ -11,6 +11,8 @@
 #include "task_client_state.h"
 #include "zonedb.h"
 #include "../common/shared_tasks.h"
+#include "../common/dodh_bellfast_admission.h"
+#include "../common/dodh_longshadow_admission.h"
 #include "worldserver.h"
 #include "dynamic_zone.h"
 #include "string_ids.h"
@@ -3095,6 +3097,29 @@ void ClientTaskState::AcceptNewTask(
 		}
 	}
 
+	// Authored Depths of Darkhollow requester gate. A managed task is only
+	// offered by its exact authored giver, and only when the requester's
+	// faction/completion prerequisites are proven. Missing givers, missing
+	// rows and failed queries all deny. World->zone confirmations are exempt.
+	if (!client->m_requesting_shared_task && task->type == TaskType::Shared) {
+		auto *giver = entity_list.GetNPCByID(npc_entity_id);
+		if (DodhLongshadowAdmission::Managed(task_id) &&
+		    (!zone || !giver || giver->GetDepop() || giver->GetHP() <= 0 ||
+		     !DodhLongshadowAdmission::Requester(zone->GetZoneID(), zone->GetInstanceVersion(),
+		         zone->GetInstanceID(), giver->GetNPCTypeID(), giver->GetSpawnPointID()) ||
+		     !DodhLongshadowAdmission::EarnedPrerequisites(database, task_id, client->CharacterID()))) {
+			return;
+		}
+		if (DodhBellfastAdmission::Managed(task_id) &&
+		    (!zone || !giver || giver->GetDepop() || giver->GetHP() <= 0 ||
+		     client->IsSpiritShrouded() ||
+		     !DodhBellfastAdmission::Requester(zone->GetZoneID(), zone->GetInstanceVersion(),
+		         zone->GetInstanceID(), giver->GetNPCTypeID(), giver->GetSpawnPointID()) ||
+		     !DodhBellfastAdmission::EarnedPrerequisites(database, task_id, client->CharacterID()))) {
+			return;
+		}
+	}
+
 	// shared task
 	// intercept and pass to world first before processing normally
 	if (!client->m_requesting_shared_task && task->type == TaskType::Shared) {
@@ -3368,10 +3393,11 @@ void ClientTaskState::AcceptNewTask(
 
 void ClientTaskState::ProcessTaskProximities(Client *client, float x, float y, float z)
 {
-	if (!m_has_explore_task) {
-		return;
-	}
-
+	// NMS: do not gate the explore scan on the cached m_has_explore_task flag.
+	// That flag is only refreshed from UnlockActivities/CancelTask, so an explore
+	// element that becomes active while the player is already standing in its area
+	// (or on the first zone-in that loads it) can stay invisible to this path.
+	// Position changes are infrequent and UpdateTasks filters by type/state itself.
 	float last_x = client->ProximityX();
 	float last_y = client->ProximityY();
 	float last_z = client->ProximityZ();

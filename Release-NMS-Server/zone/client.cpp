@@ -16,10 +16,12 @@
 	Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 */
 #include "../common/global_define.h"
+#include "vergalid_mission_lua.h"
 #include <iostream>
 #include <string.h>
 #include <stdlib.h> 
 #include <stdio.h>
+#include <random>
 
 // for windows compile
 #ifndef _WINDOWS
@@ -42,7 +44,7 @@ extern volatile bool RunLoops;
 #include "../common/data_verification.h"
 #include "../common/profanity_manager.h"
 #include "../common/data_bucket.h"
-#include "../common/data_bucket.h"
+#include "inventory_session_lease.h"
 #include "dynamic_zone.h"
 #include "expedition_request.h"
 #include "position.h"
@@ -90,6 +92,8 @@ extern volatile bool RunLoops;
 #include "../common/skill_caps.h"
 #include "client.h"
 #include "nms_vault.h"
+#include "nms_craft_hoard.h"
+#include "nms_window.h"
 #include "client_achievements.h"
 #include "reward_selection.h"
 
@@ -260,6 +264,7 @@ Client::Client() : Mob(
 	runmode = false;
 	linkdead_timer.Disable();
 	zonesummon_id = 0;
+	zonesummon_instance_id = 0;
 	zonesummon_ignorerestrictions = 0;
 	bZoning              = false;
 	m_lock_save_position = false;
@@ -576,6 +581,7 @@ Client::Client(EQStreamInterface *ieqs) : Mob(
 	runmode = false;
 	linkdead_timer.Disable();
 	zonesummon_id = 0;
+	zonesummon_instance_id = 0;
 	zonesummon_ignorerestrictions = 0;
 	bZoning              = false;
 	m_lock_save_position = false;
@@ -732,7 +738,169 @@ Client::Client(EQStreamInterface *ieqs) : Mob(
 	AI_Init();
 }
 
+namespace {
+std::string LeaseHex(const std::array<uint8_t, 32> &token)
+{
+    static const char digits[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(64);
+    for (auto byte : token) {
+        out.push_back(digits[byte >> 4]);
+        out.push_back(digits[byte & 15]);
+    }
+    return out;
+}
+
+std::array<uint8_t, 32> LeaseToken()
+{
+    std::array<uint8_t, 32> token{};
+    std::random_device rd;
+    for (auto &byte : token) byte = static_cast<uint8_t>(rd());
+    return token;
+}
+
+uint64_t LeaseNumber(const char *text)
+{
+    if (!text || !*text) throw std::runtime_error("lease missing number");
+    std::string value(text);
+    size_t used = 0;
+    const auto number = std::stoull(value, &used);
+    if (used != value.size()) throw std::runtime_error("lease invalid number");
+    return number;
+}
+}
+
+std::shared_ptr<InventorySessionLease> InventorySessionLease::Claim(
+    uint32_t character_id, uint32_t account_id, uint32_t zone_id, uint16_t instance_id,
+    const std::string &process_key, const std::string &client_key)
+{
+    if (!character_id || !account_id || !zone_id || process_key.empty() || client_key.empty()) return {};
+    try {
+        if (!database.TransactionBeginStrict().Success()) return {};
+        auto existing = database.QueryDatabase(
+            "SELECT account_id,active,epoch,HEX(token),process_key,client_key FROM housing_inventory_sessions "
+            "WHERE character_id=" + std::to_string(character_id) + " FOR UPDATE", false);
+        if (!existing.Success()) throw std::runtime_error("lease table unavailable");
+        auto lease = std::make_shared<InventorySessionLease>();
+        lease->character_id_ = character_id;
+        lease->account_id_ = account_id;
+        lease->zone_id_ = zone_id;
+        lease->instance_id_ = instance_id;
+        lease->process_key_ = process_key;
+        lease->client_key_ = client_key;
+        if (existing.RowCount()) {
+            auto row = existing.begin();
+            if (LeaseNumber(row[0]) != account_id) throw std::runtime_error("lease account changed");
+            const bool active = LeaseNumber(row[1]) != 0;
+            if (active && row[4] && row[5] && process_key == row[4] && client_key == row[5]) {
+                lease->epoch_ = LeaseNumber(row[2]);
+                if (!row[3] || std::string(row[3]).size() != 64) throw std::runtime_error("lease token changed");
+                for (size_t i = 0; i < 32; ++i) {
+                    const auto hex = std::string(row[3]).substr(i * 2, 2);
+                    lease->token_[i] = static_cast<uint8_t>(std::stoul(hex, nullptr, 16));
+                }
+                lease->active_ = true;
+                if (!database.TransactionCommitStrict().Success()) return {};
+                return lease;
+            }
+            // A zone change can claim the destination before the old zone
+            // destructor releases. Replace the reservation rather than stranding
+            // the character; the ghost check still removes the old client.
+            lease->epoch_ = LeaseNumber(row[2]) + 1;
+        } else {
+            lease->epoch_ = 1;
+        }
+        lease->token_ = LeaseToken();
+        lease->active_ = true;
+        const auto hex = LeaseHex(lease->token_);
+        const auto process = "'" + database.Escape(process_key) + "'";
+        const auto client = "'" + database.Escape(client_key) + "'";
+        const auto fields = std::to_string(character_id) + "," + std::to_string(account_id) + "," +
+            std::to_string(lease->epoch_) + ",UNHEX('" + hex + "')," + process + "," + client + "," +
+            std::to_string(zone_id) + "," + std::to_string(instance_id);
+        database.QueryDatabase("DELETE FROM housing_inventory_session_history WHERE character_id=" +
+            std::to_string(character_id) + " AND process_key=" + process + " AND client_key=" + client, false);
+        auto history = database.QueryDatabase("INSERT INTO housing_inventory_session_history"
+            "(character_id,account_id,epoch,token,process_key,client_key,zone_id,instance_id,released) VALUES(" +
+            fields + ",0)", false);
+        auto session = database.QueryDatabase("INSERT INTO housing_inventory_sessions"
+            "(character_id,account_id,epoch,token,process_key,client_key,zone_id,instance_id,active) VALUES(" +
+            fields + ",1) ON DUPLICATE KEY UPDATE account_id=VALUES(account_id),epoch=VALUES(epoch),"
+            "token=VALUES(token),process_key=VALUES(process_key),client_key=VALUES(client_key),"
+            "zone_id=VALUES(zone_id),instance_id=VALUES(instance_id),active=1", false);
+        if (!history.Success() || history.RowsAffected() != 1 || !session.Success())
+            throw std::runtime_error("lease insert failed");
+        if (!database.TransactionCommitStrict().Success()) return {};
+        return lease;
+    } catch (const std::exception &) {
+        try { database.TransactionRollbackStrict(); } catch (...) {}
+        return {};
+    }
+}
+
+bool InventorySessionLease::Held() const
+{
+    if (!active_ || !character_id_ || !epoch_) return false;
+    try {
+        // LeaseHex() emits lower-case hex; MariaDB HEX() emits upper-case, so the comparison has to
+        // normalise one side or every claim fails its own re-read and the zone refuses the client.
+        auto result = database.QueryDatabase("SELECT active,epoch,LCASE(HEX(token)) FROM housing_inventory_sessions "
+            "WHERE character_id=" + std::to_string(character_id_), false);
+        if (!result.Success() || result.RowCount() != 1) return false;
+        auto row = result.begin();
+        return LeaseNumber(row[0]) == 1 && LeaseNumber(row[1]) == epoch_ &&
+            row[2] && LeaseHex(token_) == row[2];
+    } catch (...) { return false; }
+}
+
+bool InventorySessionLease::Release()
+{
+    if (!active_ || !character_id_ || !epoch_) return false;
+    try {
+        if (!database.TransactionBeginStrict().Success()) return false;
+        auto history = database.QueryDatabase("UPDATE housing_inventory_session_history SET released=1 "
+            "WHERE character_id=" + std::to_string(character_id_) + " AND epoch=" +
+            std::to_string(epoch_) + " AND released=0", false);
+        auto session = database.QueryDatabase("UPDATE housing_inventory_sessions SET active=0 "
+            "WHERE character_id=" + std::to_string(character_id_) + " AND epoch=" +
+            std::to_string(epoch_) + " AND active=1", false);
+        if (!history.Success() || history.RowsAffected() != 1 ||
+            !session.Success() || session.RowsAffected() != 1) {
+            database.TransactionRollbackStrict();
+            return false;
+        }
+        if (!database.TransactionCommitStrict().Success()) return false;
+        active_ = false;
+        return true;
+    } catch (...) {
+        try { database.TransactionRollbackStrict(); } catch (...) {}
+        return false;
+    }
+}
+
+bool Client::ClaimInventorySession(uint32 character_id, uint32 account_id, uint32 zone_id, uint16 instance_id)
+{
+    if (m_inventory_session_lease && m_inventory_session_lease->Held()) return true;
+    m_inventory_session_lease = InventorySessionLease::Claim(character_id, account_id, zone_id, instance_id,
+        "zone-" + std::to_string(zone_id), std::to_string(account_id) + ":" + std::to_string(character_id));
+    return m_inventory_session_lease && m_inventory_session_lease->Held();
+}
+
+bool Client::HasInventorySessionReservation() const
+{
+    return m_inventory_session_lease && m_inventory_session_lease->Held();
+}
+
+void Client::ReleaseInventorySession()
+{
+    if (m_inventory_session_lease) {
+        m_inventory_session_lease->Release();
+        m_inventory_session_lease.reset();
+    }
+}
+
 Client::~Client() {
+	ReleaseInventorySession();
 	entity_list.RemoveMobFromCloseLists(this);
 	m_close_mobs.clear();
 
@@ -740,6 +908,10 @@ Client::~Client() {
 	// link-death reach here but not SendMerchantEnd, so without this an invisible merchant
 	// NPC stayed spawned for the life of the zone process.
 	NmsVaultOnClientDestroy(this);
+
+	// Tell scripts their NMS windows are closing (zone-out/camp/disconnect) and
+	// release the per-client window state. See zone/nms_window.h.
+	EQ::NMS::NmsWindowOnClientDestroy(this);
 
 	if (ClientVersion() == EQ::versions::ClientVersion::RoF2 && RuleB (Parcel, EnableParcelMerchants)) {
 		DoParcelCancel();
@@ -999,6 +1171,13 @@ bool Client::SaveAA()
 		return true;
 	}
 
+	// Native Spirit Shroud forms: the in-memory map holds only the form's
+	// monster ranks; the real set lives in the snapshot profile. Purchases
+	// persist through spirit_shroud_allocations instead.
+	if (m_spirit_shroud_template) {
+		return true;
+	}
+
 	std::vector<CharacterAlternateAbilitiesRepository::CharacterAlternateAbilities> v;
 
 	uint32 aa_points_spent = 0;
@@ -1069,6 +1248,12 @@ bool Client::Save(uint8 iCommitNow, bool update_achievements) {
 	// divergent progression state.
 	if (m_fellowship_xp_persistence_failed || m_fellowship_xp_transaction_active)
 		return false;
+
+	// Fall full-escrow forms own the 17-table snapshot; never persist the form
+	// profile/inventory over the parked real character. The restore path writes
+	// the real rows back atomically.
+	if (m_fall_escrow)
+		return true;
 
 	// Never persist a shroud form: write the real profile, but keep the live
 	// shroud state intact. Calling RemoveShroud() here would un-shroud the
@@ -1175,7 +1360,7 @@ bool Client::Save(uint8 iCommitNow, bool update_achievements) {
 	}
 
 	if (dead || (!GetMerc() && !GetMercInfo().IsSuspended)) {
-		memset(&m_mercinfo, 0, sizeof(struct MercInfo));
+		memset(m_mercinfo, 0, sizeof(m_mercinfo));
 	}
 
 	m_pp.lastlogin = time(nullptr);
@@ -6330,12 +6515,15 @@ std::string Client::GetPetVanityName(int class_id) {
 
 bool Client::KeyRingRemove(uint32 item_id)
 {
+	// NMS: pass end() too. erase(end()) is UB when the key is missing (with MSVC 14.44
+	// Release this corrupts memory), and the single-iterator form left duplicates behind.
 	keyring.erase(
 		std::remove(
 			keyring.begin(),
 			keyring.end(),
 			item_id
-		)
+		),
+		keyring.end()
 	);
 
 	const auto removed = KeyringRepository::DeleteWhere(
@@ -7210,6 +7398,8 @@ void Client::SendRespawnBinds()
 
 void Client::HandleLDoNOpen(NPC *target)
 {
+	if (target && VergalidMission::ReservedHazard(*target)) return;
+
 	if(target)
 	{
 		if(target->GetClass() != Class::LDoNTreasure)
@@ -7279,8 +7469,11 @@ void Client::HandleLDoNOpen(NPC *target)
 	}
 }
 
-void Client::HandleLDoNSenseTraps(NPC *target, uint16 skill, uint8 type)
+void Client::HandleLDoNSenseTraps(NPC *target, uint16 skill, uint8 type, bool vergalid_skill)
 {
+	if (target && VergalidMission::ReservedHazard(*target) &&
+		(!vergalid_skill || VergalidMission::HazardTarget(*this) != target)) return;
+
 	if(target && target->GetClass() == Class::LDoNTreasure)
 	{
 		if(target->IsLDoNTrapped())
@@ -7320,8 +7513,11 @@ void Client::HandleLDoNSenseTraps(NPC *target, uint16 skill, uint8 type)
 	}
 }
 
-void Client::HandleLDoNDisarm(NPC *target, uint16 skill, uint8 type)
+void Client::HandleLDoNDisarm(NPC *target, uint16 skill, uint8 type, bool vergalid_skill)
 {
+	const bool vergalid = target && VergalidMission::ReservedHazard(*target);
+	if (vergalid && (!vergalid_skill || VergalidMission::HazardTarget(*this) != target)) return;
+
 	if(target)
 	{
 		if(target->GetClass() == Class::LDoNTreasure)
@@ -7353,6 +7549,9 @@ void Client::HandleLDoNDisarm(NPC *target, uint16 skill, uint8 type)
 				target->SetLDoNTrapDetected(false);
 				target->SetLDoNTrapped(false);
 				target->SetLDoNTrapSpellID(0);
+				if (vergalid) {
+					target->SetEntityVariable(VergalidMission::DisarmedBy, std::to_string(CharacterID()));
+				}
 				MessageString(Chat::Skills, LDON_HAVE_DISARMED, target->GetCleanName());
 				break;
 			case 0:
@@ -7372,6 +7571,8 @@ void Client::HandleLDoNDisarm(NPC *target, uint16 skill, uint8 type)
 
 void Client::HandleLDoNPickLock(NPC *target, uint16 skill, uint8 type)
 {
+	if (target && VergalidMission::ReservedHazard(*target)) return;
+
 	if(target)
 	{
 		if(target->GetClass() == Class::LDoNTreasure)
@@ -7966,14 +8167,24 @@ void Client::SetSavedPetCommand(uint8 class_id, uint8 command_id, bool new_state
 
     switch (command_id) {
         case CUSTOM_PET_ASSIST: states.assist = new_state; break;
-        case PET_HOLD: states.hold = new_state; break;
-        case PET_GHOLD: states.ghold = new_state; break;
+        case PET_HOLD: states.hold = new_state; if (new_state) { states.ghold = false; } break;
+        case PET_GHOLD: states.ghold = new_state; if (new_state) { states.hold = false; } break;
         case PET_FOCUS: states.focus = new_state; break;
         case PET_SPELLHOLD: states.spellhold = new_state; break;
         case PET_TAUNT: states.taunt = new_state; break;
     }
 
     CharacterPetCommandStatesRepository::SetCommandState(database, CharacterID(), class_id, command_id, new_state ? 1 : 0);
+
+    // Hold and GHold are mutually exclusive in memory (Mob::SetHeld / Mob::SetGHold
+    // clear the other), but the clear used to stay in memory only, so both rows
+    // could read 1. ConfigureInitialCommands() replays them in a fixed order
+    // (hold, then ghold), which silently resurrected the older setting -- a pet
+    // whose last order was "hold" came back GHeld. Persist the clear too.
+    if (new_state && (command_id == PET_HOLD || command_id == PET_GHOLD)) {
+        const uint8 other_command = (command_id == PET_HOLD) ? PET_GHOLD : PET_HOLD;
+        CharacterPetCommandStatesRepository::SetCommandState(database, CharacterID(), class_id, other_command, 0);
+    }
 }
 
 void Client::SuspendMinion(int value)
@@ -9267,6 +9478,13 @@ void Client::AddAutoXTarget(Mob *m, bool send)
 	for (int i = 0; i < GetMaxXTargets(); ++i) {
 		if (XTargets[i].Type == Auto && XTargets[i].ID == 0) {
 			XTargets[i].ID = m->GetID();
+			// Keep the server-side name in sync with the slot. SendXTargetPacket()
+			// carries m->GetCleanName(), but SendXTargetUpdates() (the bulk reorder
+			// path) writes XTargets[i].Name — leaving it empty here meant any later
+			// bulk update for this slot pushed a blank name and the client rendered
+			// the row with no name and no bar, i.e. the target silently disappeared
+			// from the Extended Target window while it was still on us.
+			strn0cpy(XTargets[i].Name, m->GetCleanName(), 64);
 
 			if (send) { // if we don't send we're bulk sending updates later on
 				SendXTargetPacket(i, m);
@@ -9542,6 +9760,10 @@ void Client::ProcessXTargetAutoHaters()
 
 		if (XTargets[i].ID != 0 && !GetXTargetAutoMgr()->contains_mob(XTargets[i].ID)) {
 			XTargets[i].ID = 0;
+			// Clear the cached name too. SendXTargetUpdates() writes XTargets[i].Name
+			// for dirty slots, so a prune that left the old name behind shipped an
+			// ID-less entry with a live-looking name to the client.
+			XTargets[i].Name[0] = 0;
 			XTargets[i].dirty = true;
 		}
 
@@ -9593,6 +9815,26 @@ void Client::ProcessXTargetAutoHaters()
 			if (empty_slots.empty())
 				break;
 		}
+	}
+
+	// A slot that is still empty after the manager pass means the shared auto-hater
+	// list has nothing mapped to it. That happens whenever a mob already had us on its
+	// hate list before the slot was cleared (group/raid join, death, the prune above):
+	// Mob::AddToHateList() only calls AddAutoXTarget() on the *first* hate add, so the
+	// mob never re-enters the manager and the window stays short of what is actually
+	// on us -- the "group AoEs five mobs but one client's Extended Target window shows
+	// one" case. Re-adopt every mob that still has us on its hate list (or feign
+	// memory) and re-seed the manager from it.
+	bool has_empty_auto_slot = false;
+	for (int i = 0; i < GetMaxXTargets(); ++i) {
+		if (XTargets[i].Type == Auto && XTargets[i].ID == 0) {
+			has_empty_auto_slot = true;
+			break;
+		}
+	}
+
+	if (has_empty_auto_slot && XTargetAutoAddHaters) {
+		entity_list.RefreshAutoXTargets(this);
 	}
 
 	m_dirtyautohaters = false;
@@ -9691,114 +9933,195 @@ void Client::SendWebLink(const char *website)
 	}
 }
 
+uint8 Client::GetMercenaryCapacity()
+{
+	if (ClientVersion() < EQ::versions::ClientVersion::RoF2) {
+		return 1;
+	}
+
+	// Base slots are free. Each purchased slot is stored on the character bucket
+	// so it survives zoning and relogging; the compiled MAXMERCS is the ceiling.
+	int base = RuleI(Mercs, BaseMercenaries);
+	int maximum = RuleI(Mercs, MaxMercenaries);
+	if (base < 1) {
+		base = 1;
+	}
+	if (maximum < base) {
+		maximum = base;
+	}
+	if (maximum > MAXMERCS) {
+		maximum = MAXMERCS;
+	}
+
+	int purchased = Strings::ToInt(GetBucket("eqemu.mercenary.extra_slots"), 0);
+	if (purchased < 0) {
+		purchased = 0;
+	}
+
+	int capacity = base + purchased;
+	if (capacity > maximum) {
+		capacity = maximum;
+	}
+
+	return static_cast<uint8>(capacity);
+}
+
+int Client::GetFirstFreeMercSlot()
+{
+	const int capacity = GetMercenaryCapacity();
+	for (int slot_id = 0; slot_id < capacity; slot_id++) {
+		if (m_mercinfo[slot_id].mercid == 0) {
+			return slot_id;
+		}
+	}
+
+	return -1;
+}
+
 void Client::SendMercPersonalInfo()
 {
-	uint32 mercTypeCount = 1;
-	uint32 mercCount = 1; //TODO: Un-hardcode this and support multiple mercs like in later clients than SoD.
-	uint32 i = 0;
-	uint32 altCurrentType = 19; //TODO: Implement alternate currency purchases involving mercs!
+	// Refresh the active contract's remaining upkeep before advertising it.
+	if (GetMerc() && !GetMercInfo().IsSuspended) {
+		GetMercInfo().MercTimerRemaining = GetMercTimer()->GetRemainingTime();
+	}
 
-	MercTemplate *mercData = &zone->merc_templates[GetMercInfo().MercTemplateID];
+	const bool multiple = ClientVersion() >= EQ::versions::ClientVersion::RoF2;
+	uint8 slots[MAXMERCS] = {};
+	uint32 count = 0;
+	int32 selected = -1;
 
-	int stancecount = 0;
-	stancecount += zone->merc_stance_list[GetMercInfo().MercTemplateID].size();
-	if(stancecount > MAX_MERC_STANCES || mercCount > MAX_MERC || mercTypeCount > MAX_MERC_GRADES)
-	{
-		Log(Logs::General, Logs::Mercenaries, "SendMercPersonalInfo canceled: (%i) (%i) (%i) for %s", stancecount, mercCount, mercTypeCount, GetName());
-		SendMercMerchantResponsePacket(0);
+	const int capacity = GetMercenaryCapacity();
+	for (int slot = 0; slot < capacity; ++slot) {
+		if (!multiple && slot != GetMercSlot()) {
+			continue;
+		}
+		const auto& info = GetMercInfo(slot);
+		if (!info.mercid) {
+			continue;
+		}
+		if (zone->merc_templates.find(info.MercTemplateID) == zone->merc_templates.end()) {
+			continue;
+		}
+		if (zone->merc_stance_list[info.MercTemplateID].size() > MAX_MERC_STANCES) {
+			Log(Logs::General, Logs::Mercenaries, "SendMercPersonalInfo canceled: stance count too high for slot %u of %s", slot, GetName());
+			return;
+		}
+		if (slot == GetMercSlot()) {
+			selected = count;
+		}
+		slots[count++] = static_cast<uint8>(slot);
+	}
+
+	if (!count) {
+		SendClearMercInfo();
 		return;
 	}
+
+	// The selected index must address an emitted row. If the old active slot
+	// was just emptied (dismiss/transfer), fall back to the first owned row.
+	if (selected < 0) {
+		SetMercSlot(slots[0]);
+		selected = 0;
+	}
+
+	// The native roster row carries a command/state word at offset 41 and the
+	// selected stance INDEX at offset 45. Neither is the storage slot number.
+	auto fill_roster_entry = [this](MercenaryListEntry_Struct& entry, const MercInfo& info) {
+		const auto* data = zone->GetMercTemplate(info.MercTemplateID);
+		if (!data) {
+			return;
+		}
+		entry.MercID            = data->MercTemplateID;
+		entry.MercType          = data->MercType;
+		entry.MercSubType       = data->MercSubType;
+		entry.PurchaseCost      = RuleB(Mercs, ChargeMercPurchaseCost) ? Merc::CalcPurchaseCost(data->MercTemplateID, GetLevel(), 0) : 0;
+		entry.UpkeepCost        = RuleB(Mercs, ChargeMercUpkeepCost) ? Merc::CalcUpkeepCost(data->MercTemplateID, GetLevel(), 0) : 0;
+		entry.Status            = 0;
+		entry.AltCurrencyCost   = RuleB(Mercs, ChargeMercPurchaseCost) ? Merc::CalcPurchaseCost(data->MercTemplateID, GetLevel(), 19) : 0;
+		entry.AltCurrencyUpkeep = RuleB(Mercs, ChargeMercUpkeepCost) ? Merc::CalcUpkeepCost(data->MercTemplateID, GetLevel(), 19) : 0;
+		entry.AltCurrencyType   = 19;
+		entry.MercUnk01         = 0;
+		entry.TimeLeft          = info.MercTimerRemaining;
+		entry.MerchantSlot      = info.IsSuspended ? 0 : 5;
+		entry.MercUnk02         = 0;
+		entry.StanceCount       = 0;
+		entry.MercUnk03         = 0;
+		entry.MercUnk04         = 1;
+		strn0cpy(entry.MercName, info.merc_name, sizeof(entry.MercName));
+
+		uint32 index = 0;
+		for (const auto& stance : zone->merc_stance_list[data->MercTemplateID]) {
+			entry.Stances[index].StanceIndex = index;
+			entry.Stances[index].Stance      = stance.StanceID;
+			if (stance.StanceID == info.Stance) {
+				entry.MercUnk02 = index;
+			}
+			++index;
+		}
+		entry.StanceCount = index;
+	};
+
+	auto fill_data_entry = [this](MercenaryData_Struct& entry, const MercInfo& info) {
+		const auto* data = zone->GetMercTemplate(info.MercTemplateID);
+		if (!data) {
+			return;
+		}
+		entry.MercID            = data->MercTemplateID;
+		entry.MercType          = data->MercType;
+		entry.MercSubType       = data->MercSubType;
+		entry.PurchaseCost      = RuleB(Mercs, ChargeMercPurchaseCost) ? Merc::CalcPurchaseCost(data->MercTemplateID, GetLevel(), 0) : 0;
+		entry.UpkeepCost        = RuleB(Mercs, ChargeMercUpkeepCost) ? Merc::CalcUpkeepCost(data->MercTemplateID, GetLevel(), 0) : 0;
+		entry.Status            = 0;
+		entry.AltCurrencyCost   = RuleB(Mercs, ChargeMercPurchaseCost) ? Merc::CalcPurchaseCost(data->MercTemplateID, GetLevel(), 19) : 0;
+		entry.AltCurrencyUpkeep = RuleB(Mercs, ChargeMercUpkeepCost) ? Merc::CalcUpkeepCost(data->MercTemplateID, GetLevel(), 19) : 0;
+		entry.AltCurrencyType   = 19;
+		entry.MercUnk01         = 0;
+		entry.TimeLeft          = info.MercTimerRemaining;
+		entry.MerchantSlot      = info.IsSuspended ? 0 : 5;
+		entry.MercUnk02         = 0;
+		entry.StanceCount       = 0;
+		entry.MercUnk03         = 0;
+		entry.MercUnk04         = 1;
+		strn0cpy(entry.MercName, info.merc_name, sizeof(entry.MercName));
+
+		uint32 index = 0;
+		for (const auto& stance : zone->merc_stance_list[data->MercTemplateID]) {
+			entry.Stances[index].StanceIndex = index;
+			entry.Stances[index].Stance      = stance.StanceID;
+			if (stance.StanceID == info.Stance) {
+				entry.MercUnk02 = index;
+			}
+			++index;
+		}
+		entry.StanceCount = index;
+	};
 
 	if (ClientVersion() >= EQ::versions::ClientVersion::RoF) {
 		auto outapp = new EQApplicationPacket(OP_MercenaryDataUpdate, sizeof(MercenaryDataUpdate_Struct));
-		auto mdus   = (MercenaryDataUpdate_Struct *) outapp->pBuffer;
+		auto mdus   = (MercenaryDataUpdate_Struct*)outapp->pBuffer;
+		memset(mdus, 0, sizeof(MercenaryDataUpdate_Struct));
 
-		mdus->MercStatus                    = 0;
-		mdus->MercCount                     = mercCount;
-		mdus->MercData[i].MercID            = mercData->MercTemplateID;
-		mdus->MercData[i].MercType          = mercData->MercType;
-		mdus->MercData[i].MercSubType       = mercData->MercSubType;
-		mdus->MercData[i].PurchaseCost      = Merc::CalcPurchaseCost(mercData->MercTemplateID, GetLevel(), 0);
-		mdus->MercData[i].UpkeepCost        = Merc::CalcUpkeepCost(mercData->MercTemplateID, GetLevel(), 0);
-		mdus->MercData[i].Status            = 0;
-		mdus->MercData[i].AltCurrencyCost   = Merc::CalcPurchaseCost(
-			mercData->MercTemplateID,
-			GetLevel(),
-			altCurrentType
-		);
-		mdus->MercData[i].AltCurrencyUpkeep = Merc::CalcPurchaseCost(
-			mercData->MercTemplateID,
-			GetLevel(),
-			altCurrentType
-		);
-		mdus->MercData[i].AltCurrencyType   = altCurrentType;
-		mdus->MercData[i].MercUnk01         = 0;
-		mdus->MercData[i].TimeLeft          = GetMercInfo().MercTimerRemaining;    //GetMercTimer().GetRemainingTime();
-		mdus->MercData[i].MerchantSlot      = i + 1;
-		mdus->MercData[i].MercUnk02         = 1;
-		mdus->MercData[i].StanceCount       = zone->merc_stance_list[mercData->MercTemplateID].size();
-		mdus->MercData[i].MercUnk03         = 0;
-		mdus->MercData[i].MercUnk04         = 1;
-
-		strn0cpy(mdus->MercData[i].MercName, GetMercInfo().merc_name, sizeof(mdus->MercData[i].MercName));
-
-		uint32 stanceindex = 0;
-		if (mdus->MercData[i].StanceCount != 0) {
-			auto iter = zone->merc_stance_list[mercData->MercTemplateID].begin();
-			while (iter != zone->merc_stance_list[mercData->MercTemplateID].end()) {
-				mdus->MercData[i].Stances[stanceindex].StanceIndex = stanceindex;
-				mdus->MercData[i].Stances[stanceindex].Stance      = (iter->StanceID);
-				stanceindex++;
-				++iter;
-			}
+		mdus->MercStatus = selected;
+		mdus->MercCount  = count;
+		for (uint32 row = 0; row < count; ++row) {
+			fill_data_entry(mdus->MercData[row], GetMercInfo(slots[row]));
 		}
-
-		mdus->MercData[i].MercUnk05 = 1;
+		// RoF2 carries available capacity once, after the complete row array.
+		mdus->MercData[0].MercUnk05 = GetMercenaryCapacity();
 		FastQueuePacket(&outapp);
-		safe_delete(outapp);
-		return;
-	} else {
-		auto outapp = new EQApplicationPacket(OP_MercenaryDataResponse, sizeof(MercenaryMerchantList_Struct));
-		auto mml    = (MercenaryMerchantList_Struct *) outapp->pBuffer;
-
-		mml->MercTypeCount = mercTypeCount; //We should only have one merc entry.
-		mml->MercGrades[i] = 1;
-
-		mml->MercCount                  = mercCount;
-		mml->Mercs[i].MercID            = mercData->MercTemplateID;
-		mml->Mercs[i].MercType          = mercData->MercType;
-		mml->Mercs[i].MercSubType       = mercData->MercSubType;
-		mml->Mercs[i].PurchaseCost      = RuleB(Mercs, ChargeMercPurchaseCost) ? Merc::CalcPurchaseCost(mercData->MercTemplateID, GetLevel(), 0) : 0;
-		mml->Mercs[i].UpkeepCost        = RuleB(Mercs, ChargeMercUpkeepCost) ? Merc::CalcUpkeepCost(mercData->MercTemplateID, GetLevel(), 0) : 0;
-		mml->Mercs[i].Status            = 0;
-		mml->Mercs[i].AltCurrencyCost   = RuleB(Mercs, ChargeMercPurchaseCost) ? Merc::CalcPurchaseCost(mercData->MercTemplateID, GetLevel(), altCurrentType) : 0;
-		mml->Mercs[i].AltCurrencyUpkeep = RuleB(Mercs, ChargeMercUpkeepCost) ? Merc::CalcUpkeepCost(mercData->MercTemplateID, GetLevel(), altCurrentType) : 0;
-		mml->Mercs[i].AltCurrencyType   = altCurrentType;
-		mml->Mercs[i].MercUnk01         = 0;
-		mml->Mercs[i].TimeLeft          = GetMercInfo().MercTimerRemaining;
-		mml->Mercs[i].MerchantSlot      = i + 1;
-		mml->Mercs[i].MercUnk02         = 1;
-		mml->Mercs[i].StanceCount       = zone->merc_stance_list[mercData->MercTemplateID].size();
-		mml->Mercs[i].MercUnk03         = 0;
-		mml->Mercs[i].MercUnk04         = 1;
-
-		strn0cpy(mml->Mercs[i].MercName, GetMercInfo().merc_name, sizeof(mml->Mercs[i].MercName));
-
-		int stanceindex = 0;
-		if (mml->Mercs[i].StanceCount != 0) {
-			auto iter = zone->merc_stance_list[mercData->MercTemplateID].begin();
-			while (iter != zone->merc_stance_list[mercData->MercTemplateID].end()) {
-				mml->Mercs[i].Stances[stanceindex].StanceIndex = stanceindex;
-				mml->Mercs[i].Stances[stanceindex].Stance      = (iter->StanceID);
-				stanceindex++;
-				++iter;
-			}
-		}
-
-		FastQueuePacket(&outapp);
-		safe_delete(outapp);
 		return;
 	}
+
+	// SoD and earlier: one contract only.
+	auto outapp = new EQApplicationPacket(OP_MercenaryDataResponse, sizeof(MercenaryMerchantList_Struct));
+	auto mml    = (MercenaryMerchantList_Struct*)outapp->pBuffer;
+	memset(mml, 0, sizeof(MercenaryMerchantList_Struct));
+	const auto& only = GetMercInfo(slots[0]);
+	mml->MercTypeCount = 1;
+	mml->MercGrades[0] = (only.MercTemplateID && zone->GetMercTemplate(only.MercTemplateID)) ? zone->GetMercTemplate(only.MercTemplateID)->MercType : 0;
+	mml->MercCount     = 1;
+	fill_roster_entry(mml->Mercs[0], only);
+	FastQueuePacket(&outapp);
 }
 
 void Client::SendClearMercInfo()
@@ -9926,8 +10249,6 @@ FACTION_VALUE Client::_GetFactionLevel(uint32 char_id, uint32 npc_id, uint32 pla
 
 	if (GetFeigned())
 		return FACTION_INDIFFERENTLY;
-	if(!zone->CanDoCombat())
-		return FACTION_INDIFFERENTLY;
 	if (invisible_undead && tnpc && !tnpc->SeeInvisibleUndead())
 		return FACTION_INDIFFERENTLY;
 	if (IsInvisible(tnpc))
@@ -9939,6 +10260,9 @@ FACTION_VALUE Client::_GetFactionLevel(uint32 char_id, uint32 npc_id, uint32 pla
 		else
 			return FACTION_INDIFFERENTLY;
 	}
+	// pet branch above this so cities (cancombat = 0) still show owner pets as Amiably
+	if(!zone->CanDoCombat())
+		return FACTION_INDIFFERENTLY;
 
 	//First get the NPC's Primary faction
 	if(pFaction > 0)
@@ -11167,10 +11491,32 @@ void Client::ProcessAggroMeter()
 		app->WriteUInt8(i);
 		app->WriteUInt16(m_aggrometer.get_pct(i));
 	};
+
+	// One definition of "how much of the top hater's aggro is <with>". The reference is
+	// the hater's current target when that target really is on its hate list, and the
+	// actual top hate entry otherwise: an AI target can be a pet that already dropped
+	// off the list, a corpse, or a stale pointer, and GetHateRatio() answers its 999
+	// sentinel in that case -- which is where rows could show a nonsense percentage.
+	auto hate_ratio = [](Mob *hater, Mob *with) -> int {
+		if (!hater || !with || !hater->CheckAggro(with)) {
+			return 0;
+		}
+
+		Mob *top = hater->GetTarget();
+		if (!top || !hater->CheckAggro(top)) {
+			top = hater->GetHateTop();
+		}
+
+		if (!top || !hater->CheckAggro(top)) {
+			return 0;
+		}
+
+		return hater->GetHateRatio(top, with);
+	};
 	// TODO: Player entry should either be lock or yourself, ignoring lock for now
 	// player, secondary, and group depend on your target/lock
 	if (cur_tar) {
-		if (m_aggrometer.set_pct(AggroMeter::AT_Player, cur_tar->GetHateRatio(cur_tar->GetTarget(), this)))
+		if (m_aggrometer.set_pct(AggroMeter::AT_Player, hate_ratio(cur_tar, this)))
 			add_entry(AggroMeter::AT_Player);
 
 		if (m_aggrometer.set_pct(AggroMeter::AT_Secondary, has_aggro ? cur_tar->GetHateRatio(this, secondary) : secondary ? 100 : 0))
@@ -11184,7 +11530,7 @@ void Client::ProcessAggroMeter()
 					int at_id = AggroMeter::AT_Group1;
 					for (const auto& m : raid->members) {
 						if (m.member && m.member != this && m.group_number == gid) {
-							if (m_aggrometer.set_pct(static_cast<AggroMeter::AggroTypes>(at_id), cur_tar->GetHateRatio(cur_tar->GetTarget(), m.member)))
+							if (m_aggrometer.set_pct(static_cast<AggroMeter::AggroTypes>(at_id), hate_ratio(cur_tar, m.member)))
 								add_entry(static_cast<AggroMeter::AggroTypes>(at_id));
 							at_id++;
 							if (at_id > AggroMeter::AT_Group5)
@@ -11199,7 +11545,7 @@ void Client::ProcessAggroMeter()
 				int at_id = AggroMeter::AT_Group1;
 				for (int i = 0; i < MAX_GROUP_MEMBERS; ++i) {
 					if (group->members[i] && group->members[i] != this) {
-						if (m_aggrometer.set_pct(static_cast<AggroMeter::AggroTypes>(at_id), cur_tar->GetHateRatio(cur_tar->GetTarget(), group->members[i])))
+						if (m_aggrometer.set_pct(static_cast<AggroMeter::AggroTypes>(at_id), hate_ratio(cur_tar, group->members[i])))
 							add_entry(static_cast<AggroMeter::AggroTypes>(at_id));
 						at_id++;
 					}
@@ -11227,17 +11573,30 @@ void Client::ProcessAggroMeter()
 	// if the entry is an NPC it's our hate relative to the NPCs current tank
 	// if it's a PC, it's their hate relative to our current target
 	for (int i = 0; i < GetMaxXTargets(); ++i) {
-		if (XTargets[i].ID) {
-			auto mob = entity_list.GetMob(XTargets[i].ID);
-			if (mob) {
-				int ratio = 0;
-				if (mob->IsNPC())
-					ratio = mob->GetHateRatio(mob->GetTarget(), this);
-				else if (cur_tar)
-					ratio = cur_tar->GetHateRatio(cur_tar->GetTarget(), mob);
-				if (m_aggrometer.set_pct(static_cast<AggroMeter::AggroTypes>(AggroMeter::AT_XTarget1 + i), ratio))
-					add_entry(static_cast<AggroMeter::AggroTypes>(AggroMeter::AT_XTarget1 + i));
+		auto at = static_cast<AggroMeter::AggroTypes>(AggroMeter::AT_XTarget1 + i);
+		auto *mob = XTargets[i].ID ? entity_list.GetMob(XTargets[i].ID) : nullptr;
+
+		if (!mob) {
+			// Row emptied (target cleared, spawn gone): blank the cached spawn id and
+			// clear the percentage instead of leaving the last value on screen.
+			m_aggrometer.set_xtarget_id(i, 0);
+			if (m_aggrometer.set_pct(at, 0)) {
+				add_entry(at);
 			}
+			continue;
+		}
+
+		// A fill, a reorder out of ProcessXTargetAutoHaters(), or a respawn changes
+		// which spawn this row points at. The meter only transmits percentages that
+		// changed, so the value cached for the row would otherwise stay the previous
+		// occupant's number -- force this row's percentage out on the next change.
+		if (m_aggrometer.set_xtarget_id(i, mob->GetID())) {
+			m_aggrometer.force_pct(at);
+		}
+
+		int ratio = mob->IsNPC() ? hate_ratio(mob, this) : hate_ratio(cur_tar, mob);
+		if (m_aggrometer.set_pct(at, ratio)) {
+			add_entry(at);
 		}
 	}
 
@@ -14185,23 +14544,51 @@ int16 Client::GetActivePetBagSlot(int class_id) {
     // Check general inventory slots
     evaluate_bags_in_range(EQ::invslot::GENERAL_BEGIN, EQ::invslot::GENERAL_END);
 
-    // If no bag was found, check bank slots
-    if (!active_bag) {
-        evaluate_bags_in_range(EQ::invslot::BANK_BEGIN, EQ::invslot::BANK_END);
-    }
+	// If no bag was found, check bank slots
+	if (!active_bag) {
+		evaluate_bags_in_range(EQ::invslot::BANK_BEGIN, EQ::invslot::BANK_END);
+	}
 
-    return active_bag_slot;
+	return active_bag_slot;
+}
+
+// Every equipped bag valid for the class, general slots first (bank only
+// when no general-slot bag exists), in slot order. Dual-charm pets are
+// geared by position: pet k carries the k-th bag, pets past the end keep
+// whatever they already have.
+std::vector<std::pair<int16, EQ::ItemInstance*>> Client::CollectActivePetBags(int class_id) {
+	std::vector<std::pair<int16, EQ::ItemInstance*>> bags;
+	if (!RuleB(Custom, EnablePetBags)) {
+		return bags;
+	}
+
+	auto collect_bags_in_range = [&](int start_slot, int end_slot) {
+		for (int slot = start_slot; slot <= end_slot; slot++) {
+			auto potential_bag = GetInv().GetItem(slot);
+			if (potential_bag && IsValidPetBagForClass(potential_bag->GetID(), class_id)) {
+				bags.emplace_back(static_cast<int16>(slot), potential_bag);
+			}
+		}
+	};
+
+	collect_bags_in_range(EQ::invslot::GENERAL_BEGIN, EQ::invslot::GENERAL_END);
+
+	if (bags.empty()) {
+		collect_bags_in_range(EQ::invslot::BANK_BEGIN, EQ::invslot::BANK_END);
+	}
+
+	return bags;
 }
 
 bool Client::IsValidPetBagForClass(int bag_id, int class_id) {
     static const std::unordered_map<int, std::vector<int>> class_to_bag_map = {
         {5,  {899980}},
 		{6,  {899981}},
-		{8,  {899983}},
+		{8,  {899983, 899989}},
 		{10, {899984}},
 		{11, {899985, 17727}},
 		{13, {899986, 900000}},
-		{14, {899987, 17726}},
+		{14, {899987, 17726, 899990}},
 		{15, {899988, 17725}},
     };
 
@@ -14230,11 +14617,19 @@ void Client::DoPetBagResync(int class_id) {
 		return;
 	}
 
-	auto pet_bag = GetActivePetBag(class_id);
-	auto pet_bag_slot = GetActivePetBagSlot(class_id);
+	auto pet_bags = CollectActivePetBags(class_id);
+	if (pet_bags.empty()) {
+		return; // no bag equipped for this class -- pets keep their own gear
+	}
+
+	// Pet k carries the k-th bag (pet add order); pets past the bag count
+	// are left alone, same as a class with no bag equipped.
+	int pet_ordinal = 0;
 
 	for (auto pet : GetAllPets()) {
-		if (pet && pet_bag && GetSpellLevel(pet->CastToNPC()->GetPetSpellID(), class_id) < UINT8_MAX) {
+		if (pet && pet_ordinal < static_cast<int>(pet_bags.size()) && GetSpellLevel(pet->CastToNPC()->GetPetSpellID(), class_id) < UINT8_MAX) {
+			auto pet_bag = pet_bags[pet_ordinal].second;
+			auto pet_bag_slot = pet_bags[pet_ordinal].first;
 			NPC* pet_npc = pet->CastToNPC();
 
 			if (IsEffectInSpell(pet_npc->GetPetSpellID(), SE_Charm)) {
@@ -14292,6 +14687,8 @@ void Client::DoPetBagResync(int class_id) {
 			pet->SendWearChange(EQ::textures::weaponSecondary);
 
 			pet_npc->SetAttackTimer();
+
+			pet_ordinal++;
 		}
 	}
 }
@@ -14757,7 +15154,19 @@ uint32 Client::GetClassesBits() const
 	}
 }
 
-bool Client::AddExtraClass(int class_id) {
+// NMS: plugin::GetMaxClasses clamps the rule the same way, so the server and the quests report one limit
+int Client::GetMaxPlayerClasses()
+{
+	return EQ::Clamp(RuleI(Custom, MaxPlayerClasses), 1, static_cast<int>(Class::PLAYER_CLASS_COUNT));
+}
+
+bool Client::AddExtraClass(int class_id, bool ignore_limit) {
+	// A shroud snapshots class, race, spells and AAs and restores them later, so changing the
+	// class while shrouded corrupts what the shroud would restore (hero-tab-port-plan.md D5).
+	if (IsShrouded() || IsSpiritShrouded()) {
+		return false;
+	}
+
 	if (RuleB(Custom, MulticlassingEnabled) && class_id >= Class::Warrior && class_id <= Class::Berserker) {
 		int classes_bits = GetClassesBits();
 
@@ -14771,7 +15180,8 @@ bool Client::AddExtraClass(int class_id) {
 
 		int n_class_bit = GetPlayerClassBit(class_id);
 
-		if (class_count > 2 || (classes_bits & n_class_bit)) {
+		// NMS: limit read from a rule so quests and server share one value; GMs can force past it
+		if ((!ignore_limit && class_count >= GetMaxPlayerClasses()) || (classes_bits & n_class_bit)) {
 			return false;
 		}
 		else {
@@ -14795,6 +15205,12 @@ bool Client::AddExtraClass(int class_id) {
 }
 
 bool Client::RemoveExtraClass(int class_id) {
+	// See AddExtraClass: removing a class here would unscribe, untrain and eject against a
+	// shroud snapshot instead of the character's own state (hero-tab-port-plan.md D5).
+	if (IsShrouded() || IsSpiritShrouded()) {
+		return false;
+	}
+
     if (!(RuleB(Custom, MulticlassingEnabled) && class_id >= Class::Warrior && class_id <= Class::Berserker)) {
         LogDebug("Invalid usage of RemoveExtraClass");
         return false;

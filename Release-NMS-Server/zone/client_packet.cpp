@@ -16,16 +16,22 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 */
 
 #include "../common/global_define.h"
+#include "vergalid_mission_lua.h"
 #include "../common/eqemu_logsys.h"
 #include "../common/opcodemgr.h"
 #include "../common/raid.h"
 #include "../common/data_bucket.h"
+#include "../common/evolving_items.h"
 #include "achievement_manager.h"
+#include "nms_housing_portal.h"
+#include "nms_housing_service.h"
 
 #include <iomanip>
 #include <iostream>
+#include <map>
 #include <math.h>
 #include <set>
+#include <ctime>
 #include <stdio.h>
 #include <string.h>
 #include <zlib.h>
@@ -66,8 +72,12 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "gm_commands/door_manipulation.h"
 #include "gm_commands/object_manipulation.h"
 #include "client.h"
+#include "dodh_brovil_gate.inc"
 #include "nms_vault.h"
+#include "nms_loot_offers.h"
 #include "nms_lon_session.h"
+#include "nms_marriage.h"
+#include "nms_window.h"
 #include "../common/repositories/account_repository.h"
 #include "../common/repositories/character_corpses_repository.h"
 #include "../common/repositories/guild_tributes_repository.h"
@@ -90,6 +100,41 @@ extern WorldServer worldserver;
 extern EntityList entity_list;
 typedef void (Client::*ClientPacketProc)(const EQApplicationPacket *app);
 
+// Native RoF2 mercenary owner-transfer offers. Zone packet dispatch is single
+// threaded, so no lock is needed; entries are keyed by the RECEIVER's character
+// id (one pending invitation per receiver) and expire after 60 seconds.
+struct MercTransferOffer {
+	uint32 source_character_id = 0;
+	uint32 target_character_id = 0;
+	uint32 source_spawn_id     = 0;
+	uint32 target_spawn_id     = 0;
+	uint32 merc_id             = 0;
+	uint32 template_id         = 0;
+	uint32 stance              = 0;
+	int    source_slot         = -1;
+	time_t expires             = 0;
+};
+static std::map<uint32, MercTransferOffer> g_merc_transfer_offers;
+
+static void SendMercTransferResult(Client* to, const MercTransferOffer& offer, uint32 result)
+{
+	if (!to) {
+		return;
+	}
+
+	auto outapp = new EQApplicationPacket(OP_MercenaryTransferResponse, sizeof(MercenaryTransfer_Struct));
+	auto* envelope = reinterpret_cast<MercenaryTransfer_Struct*>(outapp->pBuffer);
+	envelope->SourceSpawnID = offer.source_spawn_id;
+	envelope->TargetSpawnID = offer.target_spawn_id;
+	envelope->Gold          = 0;
+	envelope->Unk12         = 0;
+	envelope->Unk16         = 0;
+	envelope->Unk20         = 0;
+	envelope->Result        = result;
+	to->QueuePacket(outapp);
+	safe_delete(outapp);
+}
+
 //Use a map for connecting opcodes since it dosent get used a lot and is sparse
 std::map<uint32, ClientPacketProc> ConnectingOpcodes;
 //Use a static array for connected, for speed
@@ -105,8 +150,6 @@ struct LogOnlyOpcode {
 // opcode name instead of dropping it as unknown; it grants no behaviour.
 #define NMS_LOG_ONLY(op) { op, #op },
 static const LogOnlyOpcode k_log_only_rof2[] = {
-	NMS_LOG_ONLY(OP_RealEstateItemOperation)
-	NMS_LOG_ONLY(OP_RealEstateHouseSwap)
 	NMS_LOG_ONLY(OP_RealEstateEscrow)
 	NMS_LOG_ONLY(OP_RealEstateTextRequest)
 	NMS_LOG_ONLY(OP_RealEstateLoadLayout)
@@ -121,11 +164,10 @@ static const LogOnlyOpcode k_log_only_rof2[] = {
 	NMS_LOG_ONLY(OP_RealEstatePlacementSource)
 	NMS_LOG_ONLY(OP_RealEstatePlacementEnd)
 	NMS_LOG_ONLY(OP_RealEstateOperationResult)
-	NMS_LOG_ONLY(OP_RealEstateCustomInteraction)
-	NMS_LOG_ONLY(OP_RealEstateExit)
-	NMS_LOG_ONLY(OP_RealEstateTrophyOpen)
-	NMS_LOG_ONLY(OP_RealEstateTrophyToggle)
-	NMS_LOG_ONLY(OP_RealEstateTrophy)
+	// CustomInteraction now has a real handler (zone/nms_housing_pets.cpp, gated by
+	// RuleB(Custom, HousingPets)); it is the pet command request (0x51e3).
+	// TrophyOpen/Trophy/TrophyToggle now have real handlers (zone/nms_housing_trophies.cpp,
+	// gated by RuleB(Custom, HousingTrophies)); List/Timer/Clear are server->client only.
 	NMS_LOG_ONLY(OP_RealEstateTrophyList)
 	NMS_LOG_ONLY(OP_RealEstateTrophyTimer)
 	NMS_LOG_ONLY(OP_RealEstateTrophyClear)
@@ -137,6 +179,19 @@ static const LogOnlyOpcode k_log_only_rof2[] = {
 	NMS_LOG_ONLY(OP_RealEstateTransferResult)
 	NMS_LOG_ONLY(OP_RealEstateTransferConsent)
 	NMS_LOG_ONLY(OP_RealEstateBindSpawn)
+	// Hailstone housing cross-reference (hailstone-client v0.7.1-beta): named so the message logs
+	// with its opcode instead of dropping as unknown. No handler; see patch_RoF2.conf.
+	NMS_LOG_ONLY(OP_RealEstateNop1)
+	NMS_LOG_ONLY(OP_RealEstateItemSummaryUpdate)
+	NMS_LOG_ONLY(OP_RealEstateItemRowAdd)
+	NMS_LOG_ONLY(OP_RealEstateItemRemoved)
+	NMS_LOG_ONLY(OP_RealEstateAccessList)
+	NMS_LOG_ONLY(OP_RealEstateNop2)
+	NMS_LOG_ONLY(OP_RealEstateRemove)
+	NMS_LOG_ONLY(OP_RealEstateItemMenu13)
+	NMS_LOG_ONLY(OP_RealEstateOwnedListToggle)
+	NMS_LOG_ONLY(OP_RealEstateItemSummaryForget)
+	NMS_LOG_ONLY(OP_RealEstateOwnedItemListToggle)
 	NMS_LOG_ONLY(OP_GuildTrophyAvailable)
 	NMS_LOG_ONLY(OP_GuildTrophyActive)
 	NMS_LOG_ONLY(OP_GuildTrophyToggle)
@@ -145,9 +200,6 @@ static const LogOnlyOpcode k_log_only_rof2[] = {
 	NMS_LOG_ONLY(OP_GuildTrophyOptIn)
 	NMS_LOG_ONLY(OP_MercenaryAutoAssist)
 	NMS_LOG_ONLY(OP_MercenaryAssist)
-	NMS_LOG_ONLY(OP_MercenarySwitch)
-	NMS_LOG_ONLY(OP_MercenaryTransferRequest)
-	NMS_LOG_ONLY(OP_MercenaryTransferResponse)
 	NMS_LOG_ONLY(OP_MercenaryUnshroud)
 	NMS_LOG_ONLY(OP_MercenaryUnshroudResponse)
 	NMS_LOG_ONLY(OP_MercenaryDead)
@@ -157,10 +209,10 @@ static const LogOnlyOpcode k_log_only_rof2[] = {
 	NMS_LOG_ONLY(OP_MercenaryCostUpdate)
 	NMS_LOG_ONLY(OP_MercenaryCurrencyMessage)
 	NMS_LOG_ONLY(OP_MercenaryTimerUpdate)
-	NMS_LOG_ONLY(OP_SpiritShroudAbilityRequest)
-	NMS_LOG_ONLY(OP_SpiritShroudEquipmentRequest)
-	NMS_LOG_ONLY(OP_SpiritShroudComplete)
-	NMS_LOG_ONLY(OP_SpiritShroudBank)
+	// Spirit Shroud wire notes: AbilityRequest/EquipmentRequest/Complete/Bank
+	// now have real handlers (native path, Custom:EnableSpiritShrouds);
+	// BankItems/BankEmpty are S2C-only in the minimal bank pass and stay
+	// logged until full custody retrieval lands.
 	NMS_LOG_ONLY(OP_SpiritShroudBankItems)
 	NMS_LOG_ONLY(OP_SpiritShroudBankEmpty)
 };
@@ -192,6 +244,14 @@ void MapOpcodes()
 	// connecting opcode handler assignments:
 	ConnectingOpcodes[OP_ApproveZone] = &Client::Handle_Connect_OP_ApproveZone;
 	ConnectingOpcodes[OP_BlockedBuffs] = &Client::Handle_OP_BlockedBuffs;
+	// Headless/third-party clients answer the OP_ServerAuthStats push the moment it
+	// arrives, and the zone pushes it from Handle_Connect_OP_ZoneEntry -- before
+	// CompleteConnect() moves the client to CLIENT_CONNECTED. Without this entry the
+	// early reply is dropped by the connecting-state dispatch and the session stays
+	// unauthorized until the Bazaar exile timer fires. The handler itself refuses a
+	// reply that lands before the character profile (class bitmask) is loaded, so
+	// this only widens *when* the same hash is accepted, never what is accepted.
+	ConnectingOpcodes[OP_CAuth] = &Client::Handle_OP_CAuth;
 	ConnectingOpcodes[OP_ClientError] = &Client::Handle_Connect_OP_ClientError;
 	ConnectingOpcodes[OP_ClientReady] = &Client::Handle_Connect_OP_ClientReady;
 	ConnectingOpcodes[OP_ClientUpdate] = &Client::Handle_Connect_OP_ClientUpdate;
@@ -423,6 +483,9 @@ void MapOpcodes()
 	ConnectedOpcodes[OP_MercenaryDismiss] = &Client::Handle_OP_MercenaryDismiss;
 	ConnectedOpcodes[OP_MercenaryHire] = &Client::Handle_OP_MercenaryHire;
 	ConnectedOpcodes[OP_MercenarySuspendRequest] = &Client::Handle_OP_MercenarySuspendRequest;
+	ConnectedOpcodes[OP_MercenarySwitch] = &Client::Handle_OP_MercenarySwitch;
+	ConnectedOpcodes[OP_MercenaryTransferRequest] = &Client::Handle_OP_MercenaryTransferRequest;
+	ConnectedOpcodes[OP_MercenaryTransferResponse] = &Client::Handle_OP_MercenaryTransferResponse;
 	ConnectedOpcodes[OP_MercenaryTimerRequest] = &Client::Handle_OP_MercenaryTimerRequest;
 	ConnectedOpcodes[OP_MoveCoin] = &Client::Handle_OP_MoveCoin;
 	ConnectedOpcodes[OP_MoveItem] = &Client::Handle_OP_MoveItem;
@@ -460,6 +523,9 @@ void MapOpcodes()
 	ConnectedOpcodes[OP_RaidDelegateAbility] = &Client::Handle_OP_RaidDelegateAbility;
 	ConnectedOpcodes[OP_RaidClearNPCMarks] = &Client::Handle_OP_RaidClearNPCMarks;
 	ConnectedOpcodes[OP_RandomReq] = &Client::Handle_OP_RandomReq;
+	ConnectedOpcodes[OP_RealEstateCustomInteraction] = &Client::Handle_OP_RealEstateCustomInteraction;
+	ConnectedOpcodes[OP_RealEstateExit] = &Client::Handle_OP_RealEstateExit;
+	ConnectedOpcodes[OP_RealEstateHouseSwap] = &Client::Handle_OP_RealEstateHouseSwap;
 	ConnectedOpcodes[OP_RealEstateGo] = &Client::Handle_OP_RealEstateGo;
 	ConnectedOpcodes[OP_RealEstateItemQuery] = &Client::Handle_OP_RealEstateItemQuery;
 	ConnectedOpcodes[OP_RealEstateNeighborhood] = &Client::Handle_OP_RealEstateNeighborhood;
@@ -467,10 +533,14 @@ void MapOpcodes()
 	ConnectedOpcodes[OP_RealEstatePlacementCommit] = &Client::Handle_OP_RealEstatePlacementCommit;
 	ConnectedOpcodes[OP_RealEstatePurchase] = &Client::Handle_OP_RealEstatePurchase;
 	ConnectedOpcodes[OP_RealEstateItemMenu] = &Client::Handle_OP_RealEstateItemMenu;
+	ConnectedOpcodes[OP_RealEstateItemOperation] = &Client::Handle_OP_RealEstateItemOperation;
 	ConnectedOpcodes[OP_RealEstateItemInspect] = &Client::Handle_OP_RealEstateItemInspect;
 	ConnectedOpcodes[OP_RealEstateInspect] = &Client::Handle_OP_RealEstateInspect;
 	ConnectedOpcodes[OP_RealEstateSale] = &Client::Handle_OP_RealEstateSale;
 	ConnectedOpcodes[OP_RealEstateTransfer] = &Client::Handle_OP_RealEstateTransfer;
+	ConnectedOpcodes[OP_RealEstateTrophyOpen] = &Client::Handle_OP_RealEstateTrophyOpen;
+	ConnectedOpcodes[OP_RealEstateTrophy] = &Client::Handle_OP_RealEstateTrophy;
+	ConnectedOpcodes[OP_RealEstateTrophyToggle] = &Client::Handle_OP_RealEstateTrophyToggle;
 	ConnectedOpcodes[OP_RealEstatePickup] = &Client::Handle_OP_RealEstatePickup;
 	ConnectedOpcodes[OP_RealEstateStoreAll] = &Client::Handle_OP_RealEstateStoreAll;
 
@@ -513,6 +583,17 @@ void MapOpcodes()
 	ConnectedOpcodes[OP_ShroudSelect] = &Client::Handle_OP_ShroudSelect;
 	ConnectedOpcodes[OP_ShroudSelectCancel] = &Client::Handle_OP_ShroudSelectCancel;
 	ConnectedOpcodes[OP_ShroudRequestStats] = &Client::Handle_OP_ShroudRequestStats;
+	// Native RoF2 Spirit Shroud protocol (Custom:EnableSpiritShrouds); the
+	// shared-value handlers route by rule and the native handlers self-gate.
+	ConnectedOpcodes[OP_SpiritShroudAbilityRequest] = &Client::Handle_OP_SpiritShroudPreview;
+	ConnectedOpcodes[OP_SpiritShroudEquipmentRequest] = &Client::Handle_OP_SpiritShroudPreview;
+	ConnectedOpcodes[OP_SpiritShroudComplete] = &Client::Handle_OP_SpiritShroudComplete;
+	ConnectedOpcodes[OP_SpiritShroudBank] = &Client::Handle_OP_SpiritShroudBank;
+	// Fall of Illsalin monster-mission panel (RoF2 native task journal). The provider
+	// reads fall_shroud_roles and writes fall_shroud_choices; no form/session here.
+	ConnectedOpcodes[OP_FallMonsterCatalogue] = &Client::Handle_OP_FallMonsterSelect;
+	ConnectedOpcodes[OP_FallMonsterDetails] = &Client::Handle_OP_FallMonsterSelect;
+	ConnectedOpcodes[OP_FallMonsterSelectRole] = &Client::Handle_OP_FallMonsterSelect;
 	ConnectedOpcodes[OP_ShopEnd] = &Client::Handle_OP_ShopEnd;
 	ConnectedOpcodes[OP_ShopPlayerBuy] = &Client::Handle_OP_ShopPlayerBuy;
 	ConnectedOpcodes[OP_ShopPlayerSell] = &Client::Handle_OP_ShopPlayerSell;
@@ -562,6 +643,14 @@ void MapOpcodes()
 	ConnectedOpcodes[OP_ResetAA] = &Client::Handle_OP_ResetAA;
 	ConnectedOpcodes[OP_UnderWorld] = &Client::Handle_OP_UnderWorld;
 	ConnectedOpcodes[OP_WaypointRequest] = &Client::Handle_OP_WaypointRequest;
+	ConnectedOpcodes[OP_NmsLootDecision] = &Client::Handle_OP_NmsLootDecision;
+	ConnectedOpcodes[OP_PersonalLootAction] = &Client::Handle_OP_PersonalLootAction;
+	ConnectedOpcodes[OP_ClientReport] = &Client::Handle_OP_ClientReport;
+	ConnectedOpcodes[OP_NMSWindowEvent] = &Client::Handle_OP_NMSWindowEvent;
+	ConnectedOpcodes[OP_MarketplaceRequest]  = &Client::Handle_OP_MarketplaceRequest;
+	ConnectedOpcodes[OP_MarketplaceRequest2] = &Client::Handle_OP_MarketplaceRequest2;
+	ConnectedOpcodes[OP_MarketplaceQuery]    = &Client::Handle_OP_MarketplaceQuery;
+	ConnectedOpcodes[OP_HeroRequest]         = &Client::Handle_OP_HeroRequest;
 
 	// shared tasks
 	ConnectedOpcodes[OP_SharedTaskRemovePlayer]   = &Client::Handle_OP_SharedTaskRemovePlayer;
@@ -600,6 +689,65 @@ int Client::HandlePacket(const EQApplicationPacket *app)
 	);
 
 	EmuOpcode opcode = app->GetOpcode();
+	// Native Spirit Shroud fences (Custom:EnableSpiritShrouds path only --
+	// the legacy quest shroud keeps its own behavior). While a native form is
+	// active the character's wallet/economy surfaces stay closed: trading,
+	// bazaar, banker, parcels, ground spawns and crafting all ride ordinary
+	// inventory the form does not own.
+	if (IsSpiritShrouded() && RuleB(Custom, EnableSpiritShrouds)) {
+		if (opcode == OP_Trader || opcode == OP_BazaarSearch || opcode == OP_AltCurrencyMerchantRequest) {
+			return true;
+		}
+		if (opcode == OP_BankerChange || opcode == OP_MoveCoin) {
+			return true;
+		}
+		if (opcode == OP_GroundSpawn || opcode == OP_GuildBank || opcode == OP_TradeSkillCombine ||
+			opcode == OP_RecipeAutoCombine || opcode == OP_AugmentItem || opcode == OP_TributeItem ||
+			opcode == OP_GuildTributeDonateItem || opcode == OP_ShopSendParcel ||
+			opcode == OP_AltCurrencySell || opcode == OP_AltCurrencyReclaim) {
+			return true;
+		}
+		if (opcode == OP_MoveMultipleItems) {
+			// Bulk rearrangement stays in the main-inventory domain; the bank
+			// is inaccessible in a form.
+			if (app->size >= sizeof(MultiMoveItem_Struct)) {
+				auto *moves = reinterpret_cast<const MultiMoveItem_Struct *>(app->pBuffer);
+				if (!moves->count || moves->count > 100 ||
+					app->size != sizeof(MultiMoveItem_Struct) + sizeof(MultiMoveItemSub_Struct) * moves->count) {
+					return true;
+				}
+				for (uint32 i = 0; i < moves->count; ++i) {
+					if (moves->moves[i].from_slot.Slot < EQ::invslot::GENERAL_BEGIN ||
+						moves->moves[i].from_slot.Slot > EQ::invslot::slotCursor ||
+						moves->moves[i].to_slot.Slot < EQ::invslot::GENERAL_BEGIN ||
+						moves->moves[i].to_slot.Slot > EQ::invslot::slotCursor) {
+						return true;
+					}
+				}
+			} else {
+				return true;
+			}
+		}
+		if ((opcode == OP_MoveItem || opcode == OP_DeleteItem || opcode == OP_DeleteCharge) &&
+			app->size == sizeof(MoveItem_Struct)) {
+			auto *move = reinterpret_cast<const MoveItem_Struct *>(app->pBuffer);
+			const auto held_bank = [this](uint32_t slot) {
+				return (slot >= EQ::invslot::SHARED_BANK_BEGIN && slot <= EQ::invslot::SHARED_BANK_END) ||
+					(slot >= EQ::invbag::SHARED_BANK_BAGS_BEGIN && slot <= EQ::invbag::SHARED_BANK_BAGS_END) ||
+					((slot >= EQ::invslot::BANK_BEGIN && slot <= EQ::invslot::BANK_END) ||
+						(slot >= EQ::invbag::BANK_BAGS_BEGIN && slot <= EQ::invbag::BANK_BAGS_END));
+			};
+			if (held_bank(move->from_slot) || held_bank(move->to_slot)) {
+				return true;
+			}
+			const auto external = [](uint32_t slot) {
+				return slot >= EQ::invslot::WORLD_BEGIN && slot <= EQ::invslot::WORLD_END;
+			};
+			if (external(move->from_slot) || external(move->to_slot)) {
+				return true;
+			}
+		}
+	}
 	if (opcode == OP_AckPacket) {
 		return true;
 	}
@@ -766,14 +914,11 @@ void Client::ReapplyBuff(uint32 index, bool from_suppress)
 // Finish client connecting state
 void Client::CompleteConnect()
 {
-	// If the zone was killed mid-shroud, restore the real profile before any
-	// class/stat logic runs so the character is never stranded as a shroud;
-	// otherwise re-apply a persisted shroud (shrouds survive zoning/relogging).
-	LoadAndApplyShroudState();
-
-	if (RuleB(Custom, MulticlassingEnabled)) {
-		m_pp.classes = Strings::ToInt(GetBucket("GestaltClasses"), GetPlayerClassBit(m_pp.class_));
-	}
+	// Shroud state (and the multiclass class bitmask) is applied earlier, in
+	// Handle_Connect_OP_ZoneEntry, BEFORE the zone-in profile is serialized —
+	// that is what lets the client receive the form on the wire with no
+	// runtime OP_Shroud transform. Nothing shroud-related belongs here: this
+	// point is already after the profile has been sent.
 
 	// Load Kill Counters
 	auto kdb = AccountKillCountsRepository::GetWhere(database, fmt::format("account_id = {}", account_id));
@@ -792,6 +937,15 @@ void Client::CompleteConnect()
 	MarkPetListDirty();
 
 	SendAllPackets();
+
+	// Evolving items: reset activations that exceed the cap (legacy characters
+	// could have been lit up before the rule existed).
+	NormalizeEvolvingItemActivation();
+
+	// A character that logged in wearing a form needs its shroud UI packets
+	// (progress, monster points, template stats) — they are not profile fields
+	// and the pre-reload flow carried them on the OP_Shroud transform.
+	SendShroudZoneInState();
 
 	hpupdate_timer.Start();
 	autosave_timer.Start();
@@ -966,6 +1120,13 @@ void Client::CompleteConnect()
 	}
 
 	NmsVaultOnZoneIn(this);
+	// Do not send the loot window packet during CompleteConnect: the client UI is not
+	// ready yet and MacroQuest faults on the CXStr-backed window. Process() sends it
+	// after a short settle delay instead.
+	m_nms_loot_restore_timer.Start(3000);
+	// Expiry delivery poll. Separate from the zone-in restore: this one repeats, but it only
+	// touches the DB and refreshes the window when an offer actually expired into the bags.
+	m_nms_loot_expire_timer.Start(15000);
 
 	DeleteEntityVariable(SEE_BUFFS_FLAG);
 
@@ -1292,6 +1453,7 @@ void Client::Handle_Connect_OP_ClientReady(const EQApplicationPacket *app)
 		SendZoneInPackets();
 	}
 	CompleteConnect();
+	SendFallOfIllsalinCatalogue();
 	SendHPUpdate();
 }
 
@@ -1525,6 +1687,13 @@ void Client::Handle_Connect_OP_ZoneEntry(const EQApplicationPacket *app)
 
 	uint32 cid = CharacterID();
 	character_id = cid; /* Global character_id reference */
+
+	if (!ClaimInventorySession(cid, AccountID(), zone ? zone->GetZoneID() : 0,
+		zone ? zone->GetInstanceID() : 0)) {
+		LogError("Inventory session lease refused for character [{}] account [{}]", cid, AccountID());
+		Disconnect();
+		return;
+	}
 
 	/* Flush and reload factions */
 	database.RemoveTempFactions(this);
@@ -1941,6 +2110,60 @@ void Client::Handle_Connect_OP_ZoneEntry(const EQApplicationPacket *app)
 	if ((m_pp.RestTimer > RuleI(Character, RestRegenTimeToActivate)) && (m_pp.RestTimer > RuleI(Character, RestRegenRaidTimeToActivate)))
 		m_pp.RestTimer = 0;
 
+	// ---------------------------------------------------------------------
+	// Shroud state is applied HERE, at the end of the m_pp assembly and before
+	// the profile is serialized below, so the form's class/race/level/stats/AA
+	// travel in the normal OP_PlayerProfile. The client builds the shroud
+	// character from that profile exactly as it builds any other, which is why
+	// no OP_Shroud transform (and no client-side patch) is needed at runtime.
+	//
+	// Ordering matters: these loads used to run in CompleteConnect(), i.e.
+	// AFTER this profile had already been sent, which is what forced the
+	// deferred OP_Shroud re-apply. Do not move them back.
+	//
+	// Native Spirit Shroud metadata loads first (form definition and owned-rank
+	// set for the protocol path); the persisted shroud re-apply then branches on
+	// it. If the zone was killed mid-shroud the restore branch puts the real
+	// profile back before it is serialized, so the client is never stranded.
+	LoadSpiritShroudState();
+	LoadAndApplyShroudState();
+	// Friendship consider cache (Custom:FriendConsiderAmiable): one indexed
+	// SELECT per zone-in, refreshed again on OP_FriendsWho.
+	LoadFriendState();
+	// Spouse consider (Custom:SpouseConsiderAlly): one character bucket read.
+	LoadMarriageState();
+
+	// A form change zones the player to themselves, which the client only
+	// answers in safe-coords mode, so the arrival is the zone's safe point.
+	// Put them back where they were (see ReloadForShroudTransition).
+	if (const std::string stored = GetBucket("ShroudReturnPos"); !stored.empty()) {
+		SetBucket("ShroudReturnPos", "");
+
+		float x = 0.0f, y = 0.0f, z = 0.0f, heading = 0.0f;
+		unsigned long long stamp = 0;
+		if (std::sscanf(stored.c_str(), "%f,%f,%f,%f,%llu", &x, &y, &z, &heading, &stamp) == 5) {
+			const uint64_t now = static_cast<uint64_t>(std::time(nullptr));
+			if (now >= stamp && now - stamp <= 120) {
+				m_Position = glm::vec4(x, y, z, heading);
+				LogInfo("Client [{}] shroud reload position restored to ({:.2f}, {:.2f}, {:.2f})",
+					GetCleanName(), x, y, z);
+			} else {
+				LogInfo("Client [{}] ignored a stale shroud reload position", GetCleanName());
+			}
+		}
+	}
+
+	// Multiclass bitmask must be in the profile too (same reason). While a
+	// shroud form is active the character is single-class by definition — the
+	// client renders the class list from this bitmask, so leaving the real
+	// multiclass mask here showed a cake-shaped Bard/Rogue/Berserker (and let
+	// multiclass AA/spell gates follow the real classes into the form).
+	if (RuleB(Custom, MulticlassingEnabled)) {
+		m_pp.classes = IsShrouded()
+			? GetPlayerClassBit(m_pp.class_)
+			: Strings::ToInt(GetBucket("GestaltClasses"), GetPlayerClassBit(m_pp.class_));
+	}
+
 	/* This checksum should disappear once dynamic structs are in... each struct strategy will do it */ // looks to be in place now
 	//CRC32::SetEQChecksum((unsigned char*)&m_pp, sizeof(PlayerProfile_Struct) - sizeof(m_pp.m_player_profile_version) - 4);
 	// m_pp.checksum = 0; // All server out-bound player profile packets are now translated - no need to waste cycles calculating this...
@@ -2209,6 +2432,13 @@ void Client::Handle_OP_AAAction(const EQApplicationPacket *app)
 		return;
 	}
 	AA_Action* action = (AA_Action*)app->pBuffer;
+
+	// Native monster-AA actions (purchase/activate) route through the native
+	// service while a Spirit Shroud form is active; the ordinary AA economy
+	// is frozen for the form.
+	if (IsSpiritShrouded() && TrySpiritShroudAbility(action->action, action->ability)) {
+		return;
+	}
 
 	if (action->action == aaActionActivate) {//AA Hotkey
 		LogAA("Activating AA [{}]", action->ability);
@@ -3192,6 +3422,10 @@ void Client::Handle_OP_AltCurrencyMerchantRequest(const EQApplicationPacket *app
 				continue;
 			}
 
+			if (!PassesMerchantBucket(ml)) {
+				continue;
+			}
+
 			item = database.GetItem(ml.item);
 			if (item) {
 				item_ss << "^" << item->Name << "|";
@@ -3250,6 +3484,10 @@ void Client::Handle_OP_AltCurrencyPurchase(const EQApplicationPacket *app)
 
 			int32 fac = tar->GetPrimaryFaction();
 			if (fac != 0 && GetModCharacterFactionLevel(fac) < ml.faction_required) {
+				continue;
+			}
+
+			if (!PassesMerchantBucket(ml)) {
 				continue;
 			}
 
@@ -3460,6 +3698,10 @@ void Client::Handle_OP_AltCurrencySell(const EQApplicationPacket *app)
 				continue;
 			}
 
+			if (!PassesMerchantBucket(ml)) {
+				continue;
+			}
+
 			item = database.GetItem(ml.item);
 			if (!item)
 				continue;
@@ -3584,6 +3826,10 @@ void Client::Handle_OP_AltCurrencySellSelection(const EQApplicationPacket *app)
 
 				int32 fac = tar->GetPrimaryFaction();
 				if (fac != 0 && GetModCharacterFactionLevel(fac) < ml.faction_required) {
+					continue;
+				}
+
+				if (!PassesMerchantBucket(ml)) {
 					continue;
 				}
 
@@ -3930,6 +4176,22 @@ void Client::Handle_OP_AugmentItem(const EQApplicationPacket *app)
 
 						aug = tobe_auged->GetAugment(in_augment->augment_index);
 						if (aug) {
+							// Evolving augs socket as first-class items: ensure the
+							// evolve row exists and arm the equip timer (the cursor
+							// clone carried a disabled timer). Socketed augs can
+							// never appear in the client's Evolution tab (it lists
+							// inventory-slot items only), so auto-activate them in
+							// worn gear.
+							if (aug->IsEvolving()) {
+								EvolvingItemsManager::Instance()->DoLootChecks(
+									CharacterID(), static_cast<uint16>(item_slot), *aug
+								);
+
+								// Activation is the player's choice now that socketed
+								// augs are listed in the Evolution tab; auto-activating
+								// here would bypass MaxActiveEvolvingItems.
+							}
+
 							std::vector<std::any> args;
 							args.push_back(aug);
 
@@ -4161,8 +4423,14 @@ void Client::Handle_OP_AugmentItem(const EQApplicationPacket *app)
 	}
 
 	for (int class_id = Class::Warrior; class_id <= Class::Berserker; class_id++) {
-		auto pet_bag_idx = GetActivePetBagSlot(class_id);
-		if (pet_bag_idx >= 0 && EQ::InventoryProfile::CalcSlotId(in_augment->container_slot) == pet_bag_idx) {
+		bool touched_pet_bag = false;
+		for (auto& pet_bag : CollectActivePetBags(class_id)) {
+			if (EQ::InventoryProfile::CalcSlotId(in_augment->container_slot) == pet_bag.first) {
+				touched_pet_bag = true;
+				break;
+			}
+		}
+		if (touched_pet_bag) {
 			DoPetBagResync(class_id);
 			break;
 		}
@@ -5556,11 +5824,33 @@ void Client::Handle_OP_ClientTimeStamp(const EQApplicationPacket *app)
 
 void Client::Handle_OP_CAuth(const EQApplicationPacket *app) {
 	if (RuleB(Custom, ServerAuthStats)) {
+		// Runs from both the connected and the connecting opcode table (see
+		// ConnectingOpcodes): reject anything that is not the full 260-byte report
+		// before touching the buffer, and reject a reply that arrives before the
+		// character profile is loaded -- GetClassesBits() would be 0 there, and a
+		// zeroed hash would match the zeroed expectation.
+		if (app->size < sizeof(AuthResponse_Struct)) {
+			LogError(
+				"OP_CAuth: expected [{}] bytes, got [{}]",
+				sizeof(AuthResponse_Struct),
+				app->size
+			);
+			return;
+		}
+
 		AuthResponse_Struct *buf = (AuthResponse_Struct *)app->pBuffer;
 
 		uint32 private_key = RuleI(Custom, ServerAuthKey);
 
 		if (private_key == 0) {
+			return;
+		}
+
+		if (!GetClassesBits()) {
+			LogInfo(
+				"Ignoring OP_CAuth from account [{}]: character profile is not loaded yet",
+				AccountName()
+			);
 			return;
 		}
 
@@ -5855,6 +6145,15 @@ void Client::Handle_OP_ClientUpdate(const EQApplicationPacket *app) {
 				MessageString(Chat::Skills, 12682); //You have moved and are no longer hidden!!
 			}
 		}
+
+		/* Break feign death if moving. A multiclass player whose client class can't feign isn't stood up by
+		   their client, so it never sends a standing appearance and the server would keep them feigned. */
+		if (GetFeigned()) {
+			SetFeigned(false);
+			playeraction = 0;
+			SetAppearance(eaStanding, false);
+			Message(Chat::Skills, "You have moved and are no longer feigning death.");
+		}
 		rewind_timer.Start(30000, true);
 	}
 
@@ -5975,6 +6274,9 @@ void Client::Handle_OP_Consider(const EQApplicationPacket *app)
 		return;
 	}
 
+	bool friend_target = false;
+	bool spouse_target = false;
+
 	if (parse->PlayerHasQuestSub(EVENT_CONSIDER)) {
 		std::vector<std::any> args = { t };
 
@@ -6002,6 +6304,31 @@ void Client::Handle_OP_Consider(const EQApplicationPacket *app)
 			(t->IsNPC()) ? t->CastToNPC()->GetPrimaryFaction() : 0,
 			t
 		);
+	} else if (t->IsClient()) {
+		// Spouse before friend: Ally outranks Amiably, and both stay on pvpcon 0
+		// so the dll's faction phrase survives the client's +16 player-con branch.
+		// The spouse is a bucket-held charid (zone/nms_marriage.cpp), so a spouse
+		// still cons Ally in a PvP zone.
+		if (RuleB(Custom, SpouseConsiderAlly) && IsSpouseId(t->CastToClient()->CharacterID())) {
+			con->faction = FACTION_ALLY;
+			spouse_target = true;
+		} else if (RuleB(Custom, FriendConsiderAmiable) && IsFriendName(t->GetName())) {
+			con->faction = FACTION_AMIABLY;
+			friend_target = true;
+		} else {
+			con->faction = FACTION_INDIFFERENTLY;
+			// Live parity: the client draws a *player* con only when the
+			// consider packet's +16 dword is 4 -- the one player-con branch that
+			// is not gated on SpawnType (Release-NMS-Deploy/
+			// consider-display-re-findings.md). It renders "regards you as an
+			// ally" for a non-PvP local player, the goodly/evil demeanour (or a
+			// threat line) when the local player is PvP-flagged, and the
+			// (AVATAR) alignment line. EQEmu wrote GetPVP() -- a 0/1 bool -- so
+			// no client branch ever matched and every player con fell to the
+			// stock Indifferent line. Friends stay on 0 so the Amiably phrase
+			// survives (the +16 branch would replace it with the ally line).
+			con->pvpcon = 4;
+		}
 	} else {
 		con->faction = 1;
 	}
@@ -6013,12 +6340,6 @@ void Client::Handle_OP_Consider(const EQApplicationPacket *app)
 			con->level = ConsiderColor::Green;
 		} else if (con->level == ConsiderColor::White) {
 			con->level = ConsiderColor::WhiteTitanium;
-		}
-	}
-
-	if (zone->IsPVPZone()) {
-		if (!t->IsNPC()) {
-			con->pvpcon = t->CastToClient()->GetPVP();
 		}
 	}
 
@@ -6045,6 +6366,18 @@ void Client::Handle_OP_Consider(const EQApplicationPacket *app)
 		con->faction = FACTION_APPREHENSIVELY;
 	} else if (con->faction == FACTION_THREATENINGLY) {
 		con->faction = FACTION_DUBIOUSLY;
+	}
+
+	// TEMP [friends-test]: consider-byte evidence for the friend-con tests;
+	// remove once the in-game tests have been observed.
+	if (t->IsClient()) {
+		LogInfo(
+			"[consider] target [{}] charid [{}] faction [{}] pvpcon [{}]",
+			t->GetName(),
+			t->CastToClient()->CharacterID(),
+			con->faction,
+			con->pvpcon
+		);
 	}
 
 	QueuePacket(outapp);
@@ -6084,6 +6417,31 @@ void Client::Handle_OP_Consider(const EQApplicationPacket *app)
 		}
 
 		SendColoredText(color, std::string("This creature would take an army to defeat!"));
+	}
+
+	if (t->IsRareCreature()) {
+		SendColoredText(color, std::string("This is a Rare Creature"));
+	}
+
+	// A friend's Amiably byte is only rendered by the dll (it NOPs the
+	// SpawnType gate; see Release-NMS-Deploy/consider-display-re-findings.md),
+	// and pvpcon must stay 0 for a friend or the +16 branch would replace the
+	// phrase with its ally line. Give an unauthorised client the same answer as
+	// text so a friend never cons as a stranger. CAuth (OP_CAuth) is the dll's
+	// once-per-zone-in report; without ServerAuthStats it never arrives, so this
+	// also covers a rule-disabled handshake.
+	if (friend_target && !IsClientDllAuthorized()) {
+		SendColoredText(color, fmt::format("You consider {} amiably.", t->GetCleanName()));
+	}
+
+	// The beloved line goes to every client, authorised or not. The dll already
+	// renders the Ally phrase for a spouse (faction 1, pvpcon 0), but on a non-PvP
+	// world every stranger cons Ally through the client's own player-con branch,
+	// so the phrase alone does not mark the marriage -- the text does. A client
+	// without the dll renders the stock Indifferent phrase for the same packet and
+	// still gets the beloved line.
+	if (spouse_target) {
+		SendColoredText(color, fmt::format("You consider {} as your beloved.", t->GetCleanName()));
 	}
 
 	if (t->GetSpecialAbility(SpecialAbility::CharmImmunity)) {
@@ -6753,6 +7111,12 @@ void Client::Handle_OP_DisarmTraps(const EQApplicationPacket *app)
 
 	p_timers.Start(pTimerDisarmTraps, reuse - 1);
 
+	auto* selected = GetTarget();
+	if (selected && selected->IsNPC() && VergalidMission::ReservedHazard(*selected->CastToNPC())) {
+		HandleLDoNDisarm(selected->CastToNPC(), GetSkill(EQ::skills::SkillDisarmTraps), LDoNTypeMechanical, true);
+		return;
+	}
+
 	uint8 success = SKILLUP_FAILURE;
 	float curdist = 0;
 	Trap* trap = entity_list.FindNearbyTrap(this, 250, curdist, true);
@@ -7394,6 +7758,9 @@ void Client::Handle_OP_FriendsWho(const EQApplicationPacket *app)
 {
 	char *FriendsString = (char*)app->pBuffer;
 	FriendsWho(FriendsString);
+	// UCS persists /friend adds and removes; this packet is the zone's chance
+	// to re-read the friends table (one indexed SELECT) without a re-zone.
+	LoadFriendState();
 	return;
 }
 
@@ -9880,7 +10247,10 @@ void Client::Handle_OP_Ignore(const EQApplicationPacket *app)
 
 void Client::Handle_OP_Illusion(const EQApplicationPacket *app)
 {
-	if (app->size != sizeof(Illusion_Struct)) {
+	// RoF2+ clients send the SoF-era 256-byte Illusion_Struct with 80 trailing
+	// bytes appended (336 total). The prefix layout is unchanged and only the
+	// race field (offset 68) is read here.
+	if (app->size != sizeof(Illusion_Struct) && app->size != 336) {
 		LogError("Received invalid sized OP_Illusion: got [{}], expected [{}]", app->size, sizeof(Illusion_Struct));
 		DumpPacket(app);
 		return;
@@ -9895,17 +10265,22 @@ void Client::Handle_OP_Illusion(const EQApplicationPacket *app)
 		return;
 	}
 
-	Illusion_Struct* bnpc = (Illusion_Struct*)app->pBuffer;
+	Illusion_Struct bnpc;
+	memcpy(&bnpc, app->pBuffer, sizeof(bnpc));
 	//these need to be implemented
 	/*
-	texture		= bnpc->texture;
-	helmtexture	= bnpc->helmtexture;
-	luclinface	= bnpc->luclinface;
+	texture		= bnpc.texture;
+	helmtexture	= bnpc.helmtexture;
+	luclinface	= bnpc.luclinface;
 	*/
-	race = bnpc->race;
+	race = bnpc.race;
 	size = 0;
 
-	entity_list.QueueClients(this, app);
+	// rebroadcast at the canonical 256-byte size every client version accepts
+	auto outapp = new EQApplicationPacket(OP_Illusion, sizeof(Illusion_Struct));
+	memcpy(outapp->pBuffer, &bnpc, sizeof(Illusion_Struct));
+	entity_list.QueueClients(this, outapp);
+	safe_delete(outapp);
 	return;
 }
 
@@ -10551,6 +10926,14 @@ void Client::Handle_OP_ItemVerifyRequest(const EQApplicationPacket *app)
 							LogSpells("Casting of [{}] canceled: item spell reuse timer not expired", spell_id);
 							return;
 						}
+					}
+
+					// Ceremony ring: the server owns this click (teleport to the
+					// spouse plus the progression gate); its dummy spell never casts.
+					if (Marriage::TryWeddingRingClick(this, item->ID)) {
+						InterruptSpell(item->Click.Effect);
+						SendSpellBarEnable(item->Click.Effect);
+						return;
 					}
 
 					int i = 0;
@@ -11253,6 +11636,7 @@ void Client::Handle_OP_LootRequest(const EQApplicationPacket *app)
 		SetLooting(ent->GetID()); //store the entity we are looting
 
 		ent->CastToCorpse()->MakeLootRequestPackets(this, app);
+		NmsLootOfferOnCorpseOpen(this, ent->CastToCorpse());
 		return;
 	}
 	else {
@@ -11434,14 +11818,14 @@ void Client::Handle_OP_MercenaryDataRequest(const EQApplicationPacket *app)
 	if (merchant_id == 0) {
 
 		//send info about your current merc(s)
-		if (GetMercInfo().mercid)
+		if (GetNumberOfMercenaries() > 0)
 		{
 			Log(Logs::General, Logs::Mercenaries, "SendMercPersonalInfo Request for %s.", GetName());
 			SendMercPersonalInfo();
 		}
 		else
 		{
-			Log(Logs::General, Logs::Mercenaries, "SendMercPersonalInfo Not Sent - MercID (%i) for %s.", GetMercInfo().mercid, GetName());
+			Log(Logs::General, Logs::Mercenaries, "SendMercPersonalInfo Not Sent - no mercs owned for %s.", GetName());
 		}
 	}
 
@@ -11625,6 +12009,21 @@ void Client::Handle_OP_MercenaryHire(const EQApplicationPacket *app)
 			return;
 		}
 
+		// Put the active contract to sleep before moving to a free storage slot.
+		Merc* current_merc = GetMerc();
+		if (current_merc) {
+			current_merc->Suspend();
+			current_merc->SetOwnerID(0);
+			SetMercID(0);
+		}
+
+		const int free_slot = GetFirstFreeMercSlot();
+		if (free_slot < 0) {
+			SendMercResponsePackets(6);
+			return;
+		}
+		SetMercSlot(static_cast<uint8>(free_slot));
+
 		// Set time remaining to max on Hire
 		GetMercInfo().MercTimerRemaining = RuleI(Mercs, UpkeepIntervalMS);
 
@@ -11644,6 +12043,10 @@ void Client::Handle_OP_MercenaryHire(const EQApplicationPacket *app)
 
 			// approved hire request
 			SendMercMerchantResponsePacket(0);
+
+			// Refresh the Manage tab's owned-contract list and status timer.
+			SendMercPersonalInfo();
+			SendMercTimer(merc);
 		}
 		else
 		{
@@ -11678,6 +12081,250 @@ void Client::Handle_OP_MercenarySuspendRequest(const EQApplicationPacket *app)
 
 	// Check if the merc is suspended and if so, unsuspend, otherwise suspend it
 	SuspendMercCommand();
+}
+
+void Client::Handle_OP_MercenarySwitch(const EQApplicationPacket *app)
+{
+	if (app->size != sizeof(SwitchMercenary_Struct)) {
+		LogDebug("Size mismatch in OP_MercenarySwitch expected [{}] got [{}]", sizeof(SwitchMercenary_Struct), app->size);
+		DumpPacket(app);
+		return;
+	}
+
+	if (!RuleB(Mercs, AllowMercs)) {
+		return;
+	}
+
+	const uint32 merc_ui_index = reinterpret_cast<const SwitchMercenary_Struct*>(app->pBuffer)->MercIndex;
+	const int capacity = GetMercenaryCapacity();
+
+	// Packed UI index: owned rows in the order SendMercPersonalInfo transmits
+	// them (storage slot ascending, empty slots omitted).
+	int target_slot = -1;
+	uint32 ui_position = 0;
+	for (int slot = 0; slot < capacity; slot++) {
+		if (GetMercInfo(slot).mercid == 0) {
+			continue;
+		}
+		if (ui_position == merc_ui_index) {
+			target_slot = slot;
+			break;
+		}
+		ui_position++;
+	}
+
+	if (target_slot < 0) {
+		Log(Logs::General, Logs::Mercenaries, "Switch request denied - UI index %u has no owned merc for %s.", merc_ui_index, GetName());
+		SendMercResponsePackets(0);
+		return;
+	}
+
+	if (target_slot == GetMercSlot()) {
+		return;
+	}
+
+	// Suspend the current contract while GetMercSlot() still points at it.
+	Merc* current_merc = GetMerc();
+	if (current_merc) {
+		current_merc->Suspend();
+		current_merc->SetOwnerID(0);
+		SetMercID(0);
+	}
+
+	// The suspend cooldown guards rapid suspend/unsuspend of the SAME contract,
+	// not switching between two owned contracts.
+	if (!GetPTimers().Expired(&database, pTimerMercSuspend, false)) {
+		GetPTimers().Clear(&database, pTimerMercSuspend);
+	}
+
+	SetMercSlot(static_cast<uint8>(target_slot));
+	Log(Logs::General, Logs::Mercenaries, "Switched active merc slot to %i (UI index %u) for %s.", target_slot, merc_ui_index, GetName());
+
+	SuspendMercCommand();
+}
+
+void Client::Handle_OP_MercenaryTransferRequest(const EQApplicationPacket *app)
+{
+	if (!RuleB(Mercs, AllowMercs) || ClientVersion() < EQ::versions::ClientVersion::RoF2) {
+		return;
+	}
+
+	if (app->size != sizeof(MercenaryTransfer_Struct)) {
+		LogDebug("Size mismatch in OP_MercenaryTransferRequest expected [{}] got [{}]", sizeof(MercenaryTransfer_Struct), app->size);
+		DumpPacket(app);
+		return;
+	}
+
+	auto* request = reinterpret_cast<const MercenaryTransfer_Struct*>(app->pBuffer);
+
+	if (GetMercInfo().mercid == 0) {
+		return;
+	}
+
+	Client* target = (GetTarget() && GetTarget()->IsClient()) ? GetTarget()->CastToClient() : nullptr;
+	if (!target || target == this) {
+		return;
+	}
+
+	if (request->SourceSpawnID != GetID() || request->TargetSpawnID != target->GetID()) {
+		return;
+	}
+
+	MercTransferOffer offer;
+	offer.source_character_id = CharacterID();
+	offer.target_character_id = target->CharacterID();
+	offer.source_spawn_id     = GetID();
+	offer.target_spawn_id     = target->GetID();
+	offer.merc_id             = GetMercInfo().mercid;
+	offer.template_id         = GetMercInfo().MercTemplateID;
+	offer.source_slot         = GetMercSlot();
+	offer.stance              = GetMercInfo().Stance;
+	offer.expires             = time(nullptr) + 60;
+
+	auto fail = [&](uint32 result) {
+		SendMercTransferResult(this, offer, result);
+		Log(Logs::General, Logs::Mercenaries, "Mercenary transfer request denied (%u) %s -> %s.", result, GetName(), target->GetName());
+	};
+
+	if (IsDead() || target->IsDead() || GetAggroCount() > 0 || target->GetAggroCount() > 0) {
+		fail(7);
+		return;
+	}
+
+	if (Merc* merc = GetMerc(); merc && merc->IsEngaged()) {
+		fail(7);
+		return;
+	}
+
+	if (target->GetFirstFreeMercSlot() < 0) {
+		fail(3);
+		return;
+	}
+
+	for (auto it = g_merc_transfer_offers.begin(); it != g_merc_transfer_offers.end();) {
+		if (it->second.expires <= time(nullptr)) {
+			it = g_merc_transfer_offers.erase(it);
+			continue;
+		}
+		if (it->second.target_character_id == offer.target_character_id ||
+		    it->second.source_character_id == offer.source_character_id) {
+			fail(4);
+			return;
+		}
+		++it;
+	}
+
+	g_merc_transfer_offers[offer.target_character_id] = offer;
+
+	auto outapp = new EQApplicationPacket(OP_MercenaryTransferRequest, sizeof(MercenaryTransfer_Struct));
+	auto* invitation = reinterpret_cast<MercenaryTransfer_Struct*>(outapp->pBuffer);
+	invitation->SourceSpawnID = offer.source_spawn_id;
+	invitation->TargetSpawnID = offer.target_spawn_id;
+	invitation->Gold          = 0;
+	invitation->Unk12         = 0;
+	invitation->Unk16         = 0;
+	invitation->Unk20         = 0;
+	invitation->Result        = 0;
+	target->QueuePacket(outapp);
+	safe_delete(outapp);
+
+	Log(Logs::General, Logs::Mercenaries, "Mercenary transfer invitation sent from %s to %s (merc %u).", GetName(), target->GetName(), offer.merc_id);
+}
+
+void Client::Handle_OP_MercenaryTransferResponse(const EQApplicationPacket *app)
+{
+	if (!RuleB(Mercs, AllowMercs) || ClientVersion() < EQ::versions::ClientVersion::RoF2) {
+		return;
+	}
+
+	if (app->size != sizeof(MercenaryTransfer_Struct)) {
+		return;
+	}
+
+	auto* response = reinterpret_cast<const MercenaryTransfer_Struct*>(app->pBuffer);
+
+	auto it = g_merc_transfer_offers.find(CharacterID());
+	if (it == g_merc_transfer_offers.end()) {
+		return;
+	}
+
+	MercTransferOffer offer = it->second;
+	g_merc_transfer_offers.erase(it);
+
+	if (response->SourceSpawnID != offer.source_spawn_id || response->TargetSpawnID != offer.target_spawn_id) {
+		return;
+	}
+
+	Client* source = entity_list.GetClientByCharID(offer.source_character_id);
+	if (!source) {
+		SendMercTransferResult(this, offer, 8);
+		return;
+	}
+
+	if (response->Result != 0) {
+		SendMercTransferResult(source, offer, 1);
+		SendMercTransferResult(this, offer, 1);
+		Log(Logs::General, Logs::Mercenaries, "Mercenary transfer declined by %s (source %s).", GetName(), source->GetName());
+		return;
+	}
+
+	auto fail = [&](uint32 result) {
+		SendMercTransferResult(source, offer, result);
+		SendMercTransferResult(this, offer, result);
+	};
+
+	// Re-validate against the source's roster at acceptance time.
+	if (offer.source_slot < 0 || offer.source_slot >= MAXMERCS ||
+	    source->GetMercInfo(offer.source_slot).mercid != offer.merc_id ||
+	    source->GetMercInfo(offer.source_slot).MercTemplateID != offer.template_id) {
+		fail(8);
+		return;
+	}
+
+	if (source->GetAggroCount() > 0 || GetAggroCount() > 0) {
+		fail(7);
+		return;
+	}
+
+	const int free_slot = GetFirstFreeMercSlot();
+	if (free_slot < 0) {
+		fail(3);
+		return;
+	}
+
+	const auto update = database.QueryDatabase(fmt::format(
+		"UPDATE mercs SET OwnerCharacterID = {}, Slot = {}, IsSuspended = 1, SuspendedTime = 0 "
+		"WHERE MercID = {} AND OwnerCharacterID = {} AND Slot = {}",
+		CharacterID(), free_slot, offer.merc_id, source->CharacterID(), offer.source_slot));
+
+	if (!update.Success() || update.RowsAffected() != 1) {
+		fail(8);
+		return;
+	}
+
+	MercInfo moved = source->GetMercInfo(offer.source_slot);
+	moved.slot = static_cast<uint8>(free_slot);
+	moved.IsSuspended = true;
+	moved.SuspendedTime = 0;
+	moved.State = MERC_STATE_SUSPENDED;
+	moved.myTemplate = zone->GetMercTemplate(moved.MercTemplateID);
+
+	if (Merc* source_merc = source->GetMerc()) {
+		source_merc->Depop();
+		source_merc->SetOwnerID(0);
+	}
+
+	source->SetMercID(0);
+	source->GetMercInfo(offer.source_slot) = MercInfo();
+	GetMercInfo(free_slot) = moved;
+
+	SendMercTransferResult(source, offer, 0);
+	SendMercTransferResult(this, offer, 0);
+
+	source->SendMercPersonalInfo();
+	SendMercPersonalInfo();
+
+	Log(Logs::General, Logs::Mercenaries, "Mercenary %u transferred from %s to %s (slot %i).", offer.merc_id, source->GetName(), GetName(), free_slot);
 }
 
 void Client::Handle_OP_MercenaryTimerRequest(const EQApplicationPacket *app)
@@ -12375,6 +13022,12 @@ void Client::Handle_OP_PopupResponse(const EQApplicationPacket *app)
 	}
 
 	PopupResponse_Struct *popup_response = (PopupResponse_Struct *) app->pBuffer;
+
+	// The guild-hall portal offers a destination with the stone id as its popup id; claim it before
+	// the EQEmu-defined ids below so an unrelated handler can never act on that number.
+	if (NmsHousingPortal::HandlePopup(this, popup_response)) {
+		return;
+	}
 
 	//Get Item Details if POPUPID_REPLACE_SPELLWINDOW was used
 
@@ -14015,6 +14668,12 @@ void Client::Handle_OP_RezzAnswer(const EQApplicationPacket *app)
 	OPRezzAnswer(r->action, r->spellid, r->zone_id, r->instance_id, r->x, r->y, r->z);
 
 	if (r->action == ResurrectionActions::Accept) {
+		// A shrouded death's debit lives in the original-profile ledger; only
+		// a recorded shroud corpse may answer a resurrection while in a form.
+		if (IsSpiritShrouded() && !CanAcceptSpiritShroudResurrection(PendingRezzDBID)) {
+			Message(Chat::Yellow, "This resurrection cannot be accepted in your current form.");
+			return;
+		}
 		if (PlayerEventLogs::Instance()->IsEventEnabled(PlayerEvent::REZ_ACCEPTED)) {
 			auto e = PlayerEvent::ResurrectAcceptEvent{
 				.resurrecter_name = r->rezzer_name,
@@ -14133,6 +14792,12 @@ void Client::Handle_OP_SenseTraps(const EQApplicationPacket *app)
 		reuse = 1;
 
 	p_timers.Start(pTimerSenseTraps, reuse - 1);
+
+	auto* selected = GetTarget();
+	if (selected && selected->IsNPC() && VergalidMission::ReservedHazard(*selected->CastToNPC())) {
+		HandleLDoNSenseTraps(selected->CastToNPC(), GetSkill(EQ::skills::SkillSenseTraps), LDoNTypeMechanical, true);
+		return;
+	}
 
 	float trap_curdist = 0;
 	Trap* trap = entity_list.FindNearbyTrap(this, 800, trap_curdist);
@@ -14486,15 +15151,9 @@ void Client::Handle_OP_ShopPlayerBuy(const EQApplicationPacket *app)
 				break;
 			}
 
-			if (!ml.bucket_name.empty() && !ml.bucket_value.empty()) {
-				DataBucketKey k = GetScopedBucketKeys();
-				k.key = ml.bucket_name;
-
-				auto b = DataBucket::GetData(k);
-				if (b.value.empty() || !zone->CompareDataBucket(ml.bucket_comparison, ml.bucket_value, b.value)) {
-					gate_blocked = true;
-					break;
-				}
+			if (!PassesMerchantBucket(ml)) {
+				gate_blocked = true;
+				break;
 			}
 
 			item_id = ml.item;
@@ -14578,26 +15237,25 @@ void Client::Handle_OP_ShopPlayerBuy(const EQApplicationPacket *app)
 
 	EQ::ItemInstance* inst = database.CreateItem(item, charges);
 
-	int single_price = (item->Price * item->SellRate);
+	// compute the price in 64-bit: a high-price item times a large quantity can
+	// overflow 32-bit and wrap the echoed price (which is uint32) into a huge value
+	int64_t single_price = static_cast<int64_t>(item->Price) * static_cast<int64_t>(item->SellRate);
 
 	// Don't use SellCostMod if using UseClassicPriceMod
 	if (!RuleB(Merchant, UseClassicPriceMod)) {
-		single_price *= RuleR(Merchant, SellCostMod);
+		single_price = static_cast<int64_t>(static_cast<double>(single_price) * RuleR(Merchant, SellCostMod));
 	}
 
 	if (RuleB(Merchant, UsePriceMod) && tmp) {
-		single_price *= Client::CalcPriceMod(tmp, false);
+		single_price = static_cast<int64_t>(static_cast<double>(single_price) * Client::CalcPriceMod(tmp, false));
 	}
 
-	single_price = EQ::ClampLower(single_price, 1);
+	single_price = std::max<int64_t>(single_price, 1);
 
-	if (item->MaxCharges > 1) {
-		mpo->price = single_price;
-	} else {
-		mpo->price = single_price * mp->quantity;
-	}
+	int64_t total_price = (item->MaxCharges > 1) ? single_price : (single_price * static_cast<int64_t>(mp->quantity));
 
-	if (mpo->price < 0)	{
+	if (total_price < 1 || total_price > static_cast<int64_t>(0xFFFFFFFFLL)) {
+		// the total cannot be represented as copper in the purchase packet; refuse instead of wrapping
 		MessageString(Chat::White, ALREADY_SOLD);
 		safe_delete(outapp);
 		safe_delete(inst);
@@ -14605,10 +15263,12 @@ void Client::Handle_OP_ShopPlayerBuy(const EQApplicationPacket *app)
 		return;
 	}
 
-	// this area needs some work..two inventory insertion check failure points
-	// below do not return player's money..is this the intended behavior?
+	mpo->price = static_cast<uint32_t>(total_price);
 
-	if (!TakeMoneyFromPP(mpo->price)) {
+	// this area needs some work..two inventory insertion check failure points
+	// below did not return player's money; reimburse on the way out
+
+	if (!TakeMoneyFromPP(static_cast<uint64_t>(total_price))) {
 		auto message = fmt::format(
 			"Vendor Cheat attempted to buy qty [{}] of item_id [{}] item_name[{}] that cost [{}] copper but only has platinum [{}] gold [{}] silver [{}] copper [{}]",
 			mpo->quantity,
@@ -14633,12 +15293,16 @@ void Client::Handle_OP_ShopPlayerBuy(const EQApplicationPacket *app)
 		freeslotid = m_inv.FindFreeSlot(false, true, item->Size);
 	}
 
-	// shouldn't we be reimbursing if these two fail?
+	// the money is already taken at this point; give it back if nothing was delivered
+	auto refund_failed_purchase = [&]() {
+		AddMoneyToPP(static_cast<uint64_t>(total_price), true);
+	};
 
 	//make sure we are not completely full...
 	if (freeslotid == EQ::invslot::slotCursor) {
 		if (m_inv.GetItem(EQ::invslot::slotCursor) != nullptr) {
 			Message(Chat::Red, "You do not have room for any more items.");
+			refund_failed_purchase();
 			safe_delete(outapp);
 			safe_delete(inst);
 			return;
@@ -14647,6 +15311,7 @@ void Client::Handle_OP_ShopPlayerBuy(const EQApplicationPacket *app)
 
 	if (!stacked && freeslotid == INVALID_INDEX) {
 		Message(Chat::Red, "You do not have room for any more items.");
+		refund_failed_purchase();
 		safe_delete(outapp);
 		safe_delete(inst);
 		return;
@@ -14734,6 +15399,15 @@ void Client::Handle_OP_ShopPlayerSell(const EQApplicationPacket *app)
 	}
 	RDTSC_Timer t1(true);
 	Merchant_Purchase_Struct* mp = (Merchant_Purchase_Struct*)app->pBuffer;
+
+	// A native Spirit Shroud form's temporary supplies cannot be sold.
+	if (IsSpiritShrouded()) {
+		auto *selling = GetInv().GetItem(static_cast<int16>(mp->itemslot));
+		if (!CanTransferSpiritShroudItemTree(selling)) {
+			Message(Chat::Yellow, "Your shroud's temporary supplies cannot be sold.");
+			return;
+		}
+	}
 
 	Mob* vendor = entity_list.GetMob(mp->npcid);
 
@@ -14993,6 +15667,14 @@ void Client::Handle_OP_ShopRequest(const EQApplicationPacket *app)
 
 	// you have to be somewhat close to them to be properly using them
 	if (!NmsVaultIsMerchant(this, tmp->GetID()) && DistanceSquared(m_Position, tmp->GetPosition()) > USE_NPC_RANGE2) {
+		return;
+	}
+
+	// A housing service vendor belongs to the estate that placed it: the plot owner, the guild
+	// whose hall holds it, or a guest the rules allow. Ordinary merchants are never affected --
+	// AllowsMerchant() is true for anything this module does not own.
+	if (!NmsHousingService::AllowsMerchant(this, tmp)) {
+		Message(Chat::Yellow, "This housing vendor is not available to you.");
 		return;
 	}
 
@@ -15861,7 +16543,8 @@ void Client::Handle_OP_TrackUnknown(const EQApplicationPacket *app)
 
 void Client::Handle_OP_TradeAcceptClick(const EQApplicationPacket *app)
 {
-	Mob* with = trade->With();
+	Mob* with = trade ? trade->With() : nullptr;
+	if (DodhBrovilGate::HandleTradeAccept(*this, with)) return;
 	trade->state = TradeAccepted;
 
 	if (with && with->IsClient()) {
@@ -17872,6 +18555,138 @@ void Client::Handle_OP_EvolveItem(const EQApplicationPacket *app)
 	}
 }
 
+void Client::Handle_OP_NmsLootDecision(const EQApplicationPacket *app)
+{
+	NmsLootOfferHandleDecision(this, app);
+}
+
+void Client::Handle_OP_PersonalLootAction(const EQApplicationPacket *app)
+{
+	NmsLootOfferHandlePersonalLootAction(this, app);
+}
+
+void Client::Handle_OP_ClientReport(const EQApplicationPacket *app)
+{
+	// hailstone-nms 0x140f (ClientReport): the add-on sends a 34-byte report {u16 opcode,
+	// u32 magic 0x5ab3e769, u32 flags, 24 zero bytes} once after the class mask arrives
+	// (hailstone-nms nms_packets.h). Any server reply says this server knows the NMS patch,
+	// which mutes the add-on's "non multiclass server" warning; the add-on swallows the
+	// reply. No state is kept, the payload is not validated beyond the opcode routing.
+	(app);
+	auto outapp = new EQApplicationPacket(OP_ClientReport, 4);
+	memset(outapp->pBuffer, 0, outapp->size);
+	QueuePacket(outapp);
+	safe_delete(outapp);
+}
+
+void Client::Handle_OP_HeroRequest(const EQApplicationPacket *app)
+{
+	// Hero tab (Class window in the dinput8 add-on): {u32 op, u32 class_id}; op 1 = add,
+	// 2 = remove, class_id 1..16. The opcode number is ours (0x1401), so anything that is
+	// not exactly this 8-byte shape is a no-op, never a class change.
+	if (!RuleB(Custom, MulticlassingEnabled) || !app || app->size != 8) {
+		return;
+	}
+
+	uint32_t op       = 0;
+	uint32_t class_id = 0;
+	memcpy(&op, app->pBuffer, sizeof(op));
+	memcpy(&class_id, app->pBuffer + sizeof(op), sizeof(class_id));
+
+	if (op != 1 && op != 2 && op != 3) {
+		return;
+	}
+	if (op != 3 && (class_id < Class::Warrior || class_id > Class::Berserker)) {
+		return;
+	}
+
+	// op 3: end the shroud from the Class tab. Client::RemoveShroud routes to the native
+	// restore when a spirit form is armed and reloads the client, so nothing else is needed.
+	if (op == 3) {
+		if (!IsShrouded() && !IsSpiritShrouded()) {
+			Message(Chat::Yellow, "You are not shrouded.");
+			return;
+		}
+		if (IsEngaged()) {
+			Message(Chat::Yellow, "You cannot leave your shroud in combat.");
+			return;
+		}
+		RemoveShroud();
+		return;
+	}
+
+	// A shroud replaces class, race, spells and AAs from a snapshot; a class change must
+	// never run against that state (docs/hero-tab-port-plan.md, decision D5).
+	if (IsShrouded() || IsSpiritShrouded()) {
+		Message(Chat::Yellow, "You cannot change classes while shrouded.");
+		return;
+	}
+
+	// Same gate the guildmasters apply: no class surgery mid-fight.
+	if (IsEngaged()) {
+		Message(Chat::Yellow, "You cannot change classes in combat.");
+		return;
+	}
+
+	// Staff bypass both the class cap and the fee; players pay Custom:HeroClassChangeCost
+	// (platinum) per change. Read from rule_values when a row exists, else the compiled default.
+	const bool staff = GetGM() || Admin() >= AccountStatus::GMAdmin;
+
+	const uint32_t classes_bits = GetClassesBits();
+	const bool     held         = (classes_bits & GetPlayerClassBit(class_id)) != 0;
+	int            class_count  = 0;
+	for (uint32_t bits = classes_bits; bits; bits >>= 1) {
+		class_count += bits & 1u;
+	}
+
+	if (op == 1) {
+		if (held) {
+			Message(Chat::Red, "You already hold that class.");
+			return;
+		}
+		if (!staff && class_count >= GetMaxPlayerClasses()) {
+			Message(Chat::Red, fmt::format("You already hold {} of {} classes.", class_count, GetMaxPlayerClasses()).c_str());
+			return;
+		}
+	} else {
+		if (!held) {
+			Message(Chat::Red, "You do not hold that class.");
+			return;
+		}
+		if (class_count <= 1) {
+			Message(Chat::Red, "You cannot remove your last class.");
+			return;
+		}
+	}
+
+	const uint64_t price_platinum = staff ? 0 : static_cast<uint64_t>(RuleI(Custom, HeroClassChangeCost));
+	const uint64_t price_copper   = price_platinum * 1000; // 1 platinum = 1000 copper
+	if (price_copper && !TakeMoneyFromPP(price_copper, true)) {
+		Message(
+			Chat::Red,
+			fmt::format("A class change costs {} platinum pieces, and you do not have enough.", price_platinum).c_str()
+		);
+		return;
+	}
+
+	const bool applied = (op == 1) ? AddExtraClass(class_id, staff) : RemoveExtraClass(class_id);
+	if (!applied) {
+		// Nothing changed, so give the fee back rather than charging for a failed request.
+		if (price_copper) {
+			AddMoneyToPP(price_copper, true);
+		}
+		Message(Chat::Red, op == 1 ? "That class cannot be added." : "That class cannot be removed.");
+		return;
+	}
+
+	if (price_copper) {
+		Message(Chat::Yellow, fmt::format("You spent {} platinum pieces.", price_platinum).c_str());
+	}
+
+	// The tab is redrawn from the bulk stats packet, which now carries the per-class levels.
+	SendBulkStatsUpdate();
+}
+
 void Client::Handle_OP_WaypointRequest(const EQApplicationPacket *app)
 {
 	if (app->size != sizeof(WaypointRequest_Struct)) {
@@ -17898,6 +18713,178 @@ void Client::Handle_OP_WaypointRequest(const EQApplicationPacket *app)
 	{
 		TransportToWaypoint(waypoint_request->waypoint_id);
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Stock RoF2 marketplace window.
+//
+// The window itself is entirely client-side (the /marketplace command and the
+// Storeline button just Show() it); it asks the zone for content on three
+// request opcodes captured from the wire (0x356f/0x54e6/0x5bd5) and renders
+// whatever comes back in 0x09bf (categories) and 0x1e9f (items).
+//
+// Row layouts below were decoded from the client's own parsers: category rows
+// are {u32 id, u32 value, cstr, cstr}; item rows start with four u32s followed
+// by a run of NUL-terminated strings and single flag bytes (see
+// Release-NMS-Deploy/NMS-ARCADE-IDA-FINDINGS.md section 12).
+namespace {
+void MktU32(std::vector<uint8_t>& b, uint32_t v)
+{
+	for (int i = 0; i < 4; i++) {
+		b.push_back(static_cast<uint8_t>((v >> (8 * i)) & 0xFF));
+	}
+}
+void MktU8(std::vector<uint8_t>& b, uint8_t v) { b.push_back(v); }
+void MktStr(std::vector<uint8_t>& b, const std::string& s)
+{
+	b.insert(b.end(), s.begin(), s.end());
+	b.push_back(0);
+}
+void MktSend(Client* c, EmuOpcode op, std::vector<uint8_t>& b)
+{
+	auto* out = new EQApplicationPacket(op, static_cast<uint32_t>(b.size()));
+	if (!b.empty()) {
+		memcpy(out->pBuffer, b.data(), b.size());
+	}
+	c->QueuePacket(out);
+	safe_delete(out);
+}
+
+// category list: u32 count, then {u32 id, u32 value, str name, str parent}
+void MktSendCategories(Client* c)
+{
+	static const char* kCategories[] = { "All Items", "Housing", "Legends of Norrath", "New and Featured" };
+	std::vector<uint8_t> b;
+	MktU32(b, 4);
+	for (uint32_t i = 0; i < 4; i++) {
+		MktU32(b, i);
+		MktU32(b, 0);
+		MktStr(b, kCategories[i]);
+		MktStr(b, "");
+	}
+	MktSend(c, OP_MarketplaceCategories, b);
+}
+
+// item list: u32 count, then one row per item. Field order mirrors sub_7F8A30.
+void MktSendItems(Client* c)
+{
+	std::vector<uint8_t> b;
+	MktU32(b, 2);                                 // row count
+
+	// row 1: a Legends of Norrath booster pack for 5 Triunes
+	MktU32(b, 900001);                            // product id
+	MktU32(b, 5);                                 // price (Triunes)
+	MktU32(b, 2);                                 // category id (Legends of Norrath)
+	MktU32(b, 0);
+	MktStr(b, "gem");                             // short icon/art token
+	MktStr(b, "Legends of Norrath: Forsworn Booster Pack");
+	MktStr(b, "A pack of Legends of Norrath cards.");
+	MktStr(b, "Forsworn Booster Pack");
+	MktU8(b, 0);
+	MktU8(b, 0);
+	MktStr(b, "Adds a Forsworn Booster Pack to your collection.");
+	MktStr(b, "Category: Legends of Norrath");
+	MktU8(b, 0);
+	MktU32(b, 5);
+	MktU32(b, 1);
+	MktU32(b, 0);
+	MktStr(b, "Booster Pack");
+	MktStr(b, "Cards");
+
+	// row 2: a housing deed for 10 platinum
+	MktU32(b, 900002);
+	MktU32(b, 10);
+	MktU32(b, 1);
+	MktU32(b, 0);
+	MktStr(b, "house");
+	MktStr(b, "Zimel Style Stucco Hut");
+	MktStr(b, "A placeable hut for your plot.");
+	MktStr(b, "Zimel Style Stucco Hut");
+	MktU8(b, 0);
+	MktU8(b, 0);
+	MktStr(b, "Place it on your plot to build: Brick Hut, Stucco interior.");
+	MktStr(b, "Category: Houses");
+	MktU8(b, 0);
+	MktU32(b, 10);
+	MktU32(b, 1);
+	MktU32(b, 0);
+	MktStr(b, "Housing");
+	MktStr(b, "Houses");
+
+	MktSend(c, OP_MarketplaceItems, b);
+}
+} // namespace
+
+static std::string MktHex(const EQApplicationPacket* app, uint32_t max_bytes)
+{
+	std::string out;
+	const uint32_t n = app && app->pBuffer ? std::min<uint32_t>(app->size, max_bytes) : 0;
+	static const char* kHex = "0123456789abcdef";
+	for (uint32_t i = 0; i < n; i++) {
+		const uint8_t b = app->pBuffer[i];
+		out.push_back(kHex[b >> 4]);
+		out.push_back(kHex[b & 0xF]);
+		out.push_back(' ');
+	}
+	if (app && app->size > n) {
+		out += fmt::format("... ({} bytes)", app->size);
+	}
+	return out;
+}
+
+// The stock window asks for its catalog here. We do not speak that protocol:
+// hide the stock window with 0x0114 and open OUR marketplace window through the
+// Bazaar host NPC's script, so /marketplace and the Storeline button both land
+// on the working EQTT shop.
+void Client::Handle_OP_MarketplaceRequest(const EQApplicationPacket *app)
+{
+	LogInfo("[Marketplace] request 0x356f from [{}] size [{}] hex [{}]",
+		GetName(), app ? app->size : 0, MktHex(app, 32));
+
+	auto* hide = new EQApplicationPacket(OP_MarketplaceUnavailable, 0);
+	QueuePacket(hide);
+	safe_delete(hide);
+
+	NPC* host = nullptr;
+	for (const auto& [id, npc] : entity_list.GetNPCList()) {
+		if (npc && npc->GetNPCTypeID() == 1120002560) { // Master_of_Games, Bazaar
+			host = npc;
+			break;
+		}
+	}
+	if (host && parse->HasQuestSub(host->GetNPCTypeID(), EVENT_SAY)) {
+		// Bazaar: the host NPC owns the window (so its clicks route to his script)
+		parse->EventNPC(EVENT_SAY, host, this, std::string("market"), 0);
+	}
+	else {
+		// anywhere else: ask the player's global script to open the same window
+		// (kind 99 = "open the marketplace"); ownerless windows route their
+		// click events back to the player script
+		parse->EventPlayer(EVENT_NMS_WINDOW, this, std::string("0|99|0|0|"), 0);
+	}
+}
+
+void Client::Handle_OP_MarketplaceRequest2(const EQApplicationPacket *app)
+{
+	LogInfo("[Marketplace] request 0x54e6 from [{}] size [{}] hex [{}]",
+		GetName(), app ? app->size : 0, MktHex(app, 32));
+}
+
+// 0x5bd5 is the window's real "give me the catalog" request (78 bytes: a
+// category/page struct). Answer it with the category tree and the item list.
+void Client::Handle_OP_MarketplaceQuery(const EQApplicationPacket *app)
+{
+	LogInfo("[Marketplace] query 0x5bd5 from [{}] size [{}] hex [{}]",
+		GetName(), app ? app->size : 0, MktHex(app, 80));
+	MktSendCategories(this);
+	MktSendItems(this);
+}
+
+// Script-drawn NMS windows (hello + player input); the engine lives in
+// nms_window.cpp. See zone/nms_window.h for the wire contract.
+void Client::Handle_OP_NMSWindowEvent(const EQApplicationPacket *app)
+{
+	EQ::NMS::NmsWindowHandlePacket(this, app);
 }
 
 bool Client::IsFilteredAFKPacket(const EQApplicationPacket *p)

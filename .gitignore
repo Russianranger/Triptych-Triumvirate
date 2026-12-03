@@ -2,7 +2,6 @@
 Release-NMS-Server/eqemu_config.json
 Release-NMS-Server/eqemu_config.json.bak-pre-spire
 Release-NMS-Server/login.json
-opencode.json
 
 # --- Server build / runtime ---
 Release-NMS-Server/Build/
@@ -13,12 +12,19 @@ Release-NMS-Server/shared_memory/
 Release-NMS-Server/spire.exe
 Release-NMS-Server/spire.exe.*
 Release-NMS-Server/release-peq.sql
+Release-NMS-Server/bin/
+Release-NMS-Server/shared/
 
 # --- DB-derived client data (regenerated via export-client-files.bat) ---
 Release-NMS-Server/export/
+Release-NMS-Client/ClientFiles/*.txt
+Release-NMS-Client/ClientFiles/*.dll
+Release-NMS-Client/ClientFiles/Resources/*.txt
+Release-NMS-Client/ClientFiles/*.bak-*
 
 # --- LoN card data: client-derived (Daybreak copyright) - recreate locally, never commit ---
 Release-NMS-Server/bin/Release/lon_data/
+/LoN_bundle/
 
 # --- Maps: repo-root maps/ not tracked; Release-NMS-Server/maps/ ships ---
 /maps/
@@ -49,62 +55,26 @@ Release-NMS-Client/Release/
 *.recipe
 *.tlog
 
-# --- Node / MCP ---
-everquest1-mcp/node_modules/
-everquest1-mcp/dist/
-everquest1-mcp/.git/
-
 # --- OS cruft ---
 Thumbs.db
 .DS_Store
 desktop.ini
 
-# --- Local-only: harness config, internal docs, reference, tooling ---
-/AGENTS.md
-/agents/
-/Release-NMS-Deploy/
-/reference/
-/eqemu_docs/
-/shroudref/
-/race_content/
-/tools/
-/CLIENTF
-/.zcode/
-
 # --- Local ops scripts / scratch (never published) ---
 /*.bat
 /*.py
-/shroud_state.py
 /tmp/
-/tmp_housing_ida/
-/tmp_housing_shots/
-
-# --- Server runtime (bin is a junction to Build/bin/Release) ---
-/Release-NMS-Server/bin/
-/Release-NMS-Server/shared/
-
-# --- Exported client data / build logs ---
-Release-NMS-Client/ClientFiles/*.txt
-Release-NMS-Client/ClientFiles/*.dll
-Release-NMS-Client/*.log
+/tmp*/
+/Temp/
+/export-client-files.ini
+*.patch
 *.log
 
-# --- Local-only MCP servers / patch scratch ---
-/eqemu-mcp-server/
-/everquest1-mcp/
-/*.patch
-Release-NMS-Client/ClientFiles/Resources/*.txt
-
-
-# --- Local-only personal folders / client backups (never commit) ---
-/EQ Triune Project/
-/Loot System Plugin/
-Release-NMS-Client/ClientFiles/*.bak-*
-
-# --- Internal audit notes / staging materials (local-only, never publish) ---
-/Release-NMS-Quests/_staging/
-/Release-NMS-Server/docs/quest-audit-*.md
-/Release-NMS-Server/docs/sod-progression.md
-
-# Python scratch
+# --- Python scratch ---
 __pycache__/
+
+# --- Release DB snapshot: ships as a GitHub Release asset, never tracked ---
+Release-NMS-Server/database/*.zip
+
+# --- Shipped helpers kept despite the local *.bat ignore ---
+!/recreate-lon-data.bat

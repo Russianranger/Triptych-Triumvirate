@@ -20,9 +20,11 @@
 
 #include <string>
 #include <cstdio>
+#include <cstdlib>
 #include <iterator>
 #include <filesystem>
 #include <algorithm>
+#include <vector>
 #include "database_dump_service.h"
 #include "../eqemu_logsys.h"
 #include "../strings.h"
@@ -44,6 +46,16 @@
 #endif
 
 #define DATABASE_DUMP_PATH "backups/"
+
+/**
+ * mysqldump error lines. The MariaDB 12.3 Windows client prints
+ * "mysqldump.exe: Got error: ...", which does not contain the classic Unix
+ * "mysqldump:" prefix, so match both.
+ */
+static bool IsDumpErrorLine(const std::string &line)
+{
+	return Strings::Contains(line, "mysqldump:") || Strings::Contains(line, "mysqldump.exe:");
+}
 
 /**
  * @return bool
@@ -98,21 +110,86 @@ std::string DatabaseDumpService::GetMySQLVersion()
 const std::string CREDENTIALS_FILE = "login.my.cnf";
 
 /**
+ * Locates mysqldump by full path: every PATH entry, then the standard MariaDB Windows
+ * install locations under %ProgramFiles%. A spawn from a service-like launch context
+ * (world.exe under a task scheduler / WMI wrapper) does not carry an operator PATH, and
+ * the 2026-11-21 migration-backup boot hang came exactly from that kind of context; an
+ * executable addressed by absolute path removes the resolution question entirely.
+ *
+ * @return absolute path with forward or native separators, or "" when not found
+ */
+std::string DatabaseDumpService::ResolveMySQLDumpExecutable()
+{
+	std::vector<std::string> candidates;
+
+	if (const char *path_env = std::getenv("PATH")) {
+		for (auto &dir : Strings::Split(path_env, ';')) {
+			if (dir.empty()) {
+				continue;
+			}
+			candidates.push_back(dir + "\\mysqldump.exe");
+			candidates.push_back(dir + "/mysqldump");
+		}
+	}
+
+	if (const char *program_files = std::getenv("ProgramFiles")) {
+		const std::string mariadb_root = std::string(program_files) + "\\MariaDB";
+		if (File::Exists(mariadb_root)) {
+			for (std::filesystem::directory_iterator it(mariadb_root), end; it != end; ++it) {
+				if (!it->is_directory()) {
+					continue;
+				}
+				candidates.push_back(it->path().string() + "\\bin\\mysqldump.exe");
+			}
+		}
+		candidates.push_back(std::string(program_files) + "\\MySQL\\MySQL Server 8.0\\bin\\mysqldump.exe");
+	}
+
+	for (const auto &candidate : candidates) {
+		if (File::Exists(candidate)) {
+			return candidate;
+		}
+	}
+
+	return {};
+}
+
+void DatabaseDumpService::SetDumpTimeoutMinutes(int minutes)
+{
+	dump_timeout_minutes = minutes;
+}
+
+void DatabaseDumpService::SetFailOnDumpFailure(bool fail)
+{
+	fail_on_dump_failure = fail;
+}
+
+/**
  * @return
  */
 std::string DatabaseDumpService::GetBaseMySQLDumpCommand()
 {
 	auto config = EQEmuConfig::get();
+
+	std::string executable = ResolveMySQLDumpExecutable();
+	if (executable.empty()) {
+		// Fall back to the bare name: environments that resolve it through PATH keep
+		// working; the caller decides whether an unresolvable dump is fatal.
+		executable = "mysqldump";
+	}
+
 	if (IsDumpContentTables() && !config->ContentDbHost.empty()) {
 		return fmt::format(
-			"mysqldump --defaults-extra-file={} {}",
+			"\"{}\" --defaults-extra-file={} {}",
+			executable,
 			CREDENTIALS_FILE,
 			config->ContentDbName
 		);
 	};
 
 	return fmt::format(
-		"mysqldump --defaults-extra-file={} {}",
+		"\"{}\" --defaults-extra-file={} {}",
+		executable,
 		CREDENTIALS_FILE,
 		config->DatabaseDB
 	);
@@ -284,6 +361,8 @@ void DatabaseDumpService::DatabaseDump()
 	 * If we are dumping to stdout then we don't generate a file
 	 */
 	std::string pipe_file;
+	int         dump_status      = 0;
+	std::string execution_result;
 	if (!IsDumpOutputToConsole()) {
 		pipe_file = fmt::format(" > {}.sql", GetDumpFileNameWithPath());
 	}
@@ -306,6 +385,19 @@ void DatabaseDumpService::DatabaseDump()
 		return;
 	}
 	else {
+		// Fail-or-skip gate on mysqldump resolution BEFORE running anything: a dump that
+		// cannot even start must never wedge the caller (see the bounded wait below).
+		if (ResolveMySQLDumpExecutable().empty()) {
+			const std::string cause =
+				"mysqldump was not found on PATH or in the standard MariaDB install locations";
+			if (fail_on_dump_failure) {
+				FailDump(cause);
+				return;
+			}
+			LogError("Database backup skipped: {}. Applying without a backup.", cause);
+			return;
+		}
+
 		const auto execute_command = fmt::format(
 			"{} {} {} {}",
 			GetBaseMySQLDumpCommand(),
@@ -319,7 +411,23 @@ void DatabaseDumpService::DatabaseDump()
 		LogInfo("LOADING... PLEASE WAIT...");
 
 		BuildCredentialsFile();
-		std::string execution_result = Process::execute(execute_command);
+		dump_status = Process::execute_status_bounded(
+			execute_command,
+			&execution_result,
+			dump_timeout_minutes * 60 * 1000
+		);
+		if (dump_status == -2) {
+			const std::string cause = fmt::format(
+				"database backup exceeded its [{}] minute cap and was abandoned",
+				dump_timeout_minutes
+			);
+			if (fail_on_dump_failure) {
+				FailDump(cause);
+				return;
+			}
+			LogError("Database backup skipped: {}. Applying without a backup.", cause);
+			return;
+		}
 		if (!execution_result.empty() && IsDumpOutputToConsole()) {
 			std::cout << execution_result;
 		}
@@ -338,20 +446,48 @@ void DatabaseDumpService::DatabaseDump()
 		}
 	}
 
+	/**
+	 * Fail-closed dump verification. The child's exit status is the primary
+	 * gate; the mysqldump error-line scan (both "mysqldump:" and the Windows
+	 * client's "mysqldump.exe:" prefix) stays as a belt against clients that
+	 * exit 0 despite erroring, and the file itself must be readable and
+	 * non-empty. Every failure takes the same FailDump exit(1) path.
+	 */
+	if (dump_status != 0) {
+		std::string output_source = execution_result;
+		if (!pipe_file.empty()) {
+			output_source = File::GetContents(fmt::format("{}.sql", GetDumpFileNameWithPath())).contents;
+		}
+
+		std::string cause;
+		for (auto &line: Strings::Split(output_source, "\n")) {
+			if (IsDumpErrorLine(line)) {
+				cause = Strings::Trim(line);
+				break;
+			}
+		}
+
+		if (!cause.empty()) {
+			LogError("{}", cause);
+		}
+		FailDump(fmt::format("mysqldump exited with status [{}]", dump_status));
+	}
+
 	if (!pipe_file.empty()) {
 		std::string file = fmt::format("{}.sql", GetDumpFileNameWithPath());
 		auto        r    = File::GetContents(file);
 		if (!r.error.empty()) {
-			LogError("{}", r.error);
+			FailDump(fmt::format("Could not read dump file [{}]: {}", file, r.error));
+		}
+
+		if (Strings::Trim(r.contents).empty()) {
+			FailDump(fmt::format("Dump file [{}] is empty", file));
 		}
 
 		for (auto &line: Strings::Split(r.contents, "\n")) {
-			if (Strings::Contains(line, "mysqldump:")) {
+			if (IsDumpErrorLine(line)) {
 				LogError("{}", line);
-				LogError("Database dump failed. Correct the error before continuing or trying again");
-				LogError("This is to prevent data loss on behalf of the server operator");
-				RemoveSqlBackup();
-				std::exit(1);
+				FailDump("Dump output contains an error line");
 			}
 		}
 	}
@@ -365,28 +501,51 @@ void DatabaseDumpService::DatabaseDump()
 		if (HasCompressionBinary()) {
 			LogInfo("Compression requested. Compressing dump [{}.sql]", GetDumpFileNameWithPath());
 
+			std::string archive_name;
+			std::string compression_command;
+
 			if (IsTarAvailable()) {
-				Process::execute(
-					fmt::format(
-						"tar -zcvf {}.tar.gz -C {} {}.sql",
-						GetDumpFileNameWithPath(),
-						GetSetDumpPath(),
-						GetDumpFileName()
-					)
+				archive_name        = fmt::format("{}.tar.gz", GetDumpFileNameWithPath());
+				compression_command = fmt::format(
+					"tar -zcvf {} -C {} {}.sql",
+					archive_name,
+					GetSetDumpPath(),
+					GetDumpFileName()
 				);
-				LogInfo("Compressed dump created at [{}.tar.gz]", GetDumpFileNameWithPath());
-				RemoveSqlBackup();
 			}
 			else if (Is7ZipAvailable()) {
-				Process::execute(
-					fmt::format(
-						"7z a -t7z {}.zip {}.sql",
-						GetDumpFileNameWithPath(),
-						GetDumpFileNameWithPath()
-					)
+				archive_name        = fmt::format("{}.zip", GetDumpFileNameWithPath());
+				compression_command = fmt::format(
+					"7z a -t7z {} {}.sql",
+					archive_name,
+					GetDumpFileNameWithPath()
 				);
-				LogInfo("Compressed dump created at [{}.zip]", GetDumpFileNameWithPath());
-				RemoveSqlBackup();
+			}
+
+			if (!archive_name.empty()) {
+				int compression_status = Process::execute_status(compression_command, nullptr);
+
+				std::error_code fs_error;
+				bool            compressed = compression_status == 0
+					&& std::filesystem::exists(archive_name, fs_error)
+					&& !fs_error
+					&& std::filesystem::file_size(archive_name, fs_error) > 0
+					&& !fs_error;
+
+				if (!compressed) {
+					// A failed compression must not destroy the only copy of the
+					// backup: drop any partial archive and keep the verified .sql.
+					std::filesystem::remove(archive_name, fs_error);
+					LogError(
+						"Compression failed (status [{}]) for dump [{}.sql] -- keeping the uncompressed dump",
+						compression_status,
+						GetDumpFileNameWithPath()
+					);
+				}
+				else {
+					LogInfo("Compressed dump created at [{}]", archive_name);
+					RemoveSqlBackup();
+				}
 			}
 			else {
 				LogInfo("Compression requested, but no available compression binary was found");
@@ -579,6 +738,20 @@ void DatabaseDumpService::RemoveSqlBackup()
 	RemoveCredentialsFile();
 }
 
+/**
+ * Fail-closed exit for a dump that failed verification: removes the unusable
+ * backup and kills the process. World boot applies migrations after this call,
+ * and a boot must never run migrations on top of a missing or partial backup.
+ */
+void DatabaseDumpService::FailDump(const std::string &reason)
+{
+	LogError("Database dump failed: {}", reason);
+	LogError("Correct the error before continuing or trying again");
+	LogError("This is to prevent data loss on behalf of the server operator");
+	RemoveSqlBackup();
+	std::exit(1);
+}
+
 void DatabaseDumpService::BuildCredentialsFile()
 {
 	auto          config = EQEmuConfig::get();
@@ -600,6 +773,11 @@ void DatabaseDumpService::BuildCredentialsFile()
 			out << "port=" << config->DatabasePort << std::endl;
 			out << "default-character-set=utf8" << std::endl;
 		}
+		// A client new enough to negotiate TLS by default (MariaDB 11.4+/12.x) fails
+		// against a server without certificates -- "TLS/SSL error: no credentials.
+		// Error 0x8009030E(SEC_E_NO_CREDENTIALS)" -- and the pre-migration backup
+		// aborts world startup. The dump is a local admin read; keep it off TLS.
+		out << "ssl=0" << std::endl;
 		out.close();
 	}
 	else {

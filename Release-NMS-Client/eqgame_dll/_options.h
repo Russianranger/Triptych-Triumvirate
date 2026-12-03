@@ -19,6 +19,11 @@ bool isMQInjectsEnabled = true;
 // isFovEnabled if set to true will enable the /fov and /camera commands for custom max zoom distance
 bool isFovEnabled = true;
 
+// isHeroTabEnabled if set to true drives the Class page of the inventory window (multiclass
+// add/remove) from the dinput8.dll. Requires the EQS EQUI_Inventory.xml (Hero_ClassList,
+// Hero_Info, Hero_AddButton, Hero_RemoveButton). The server side is OP_HeroRequest 0x1401.
+bool isHeroTabEnabled = true;
+
 // isMapWindowDisabled if set to true will do a soft patch to disable the map in game. If disabled, I suggest isMQInjectsEnabled being false as well, else npc data is still populated
 bool isMapWindowDisabled = false;
 
@@ -49,6 +54,32 @@ bool isAchievementRowPoolFixEnabled = true;
 // server's Bazaar/trader/quest saylinks render as clickable links instead of [00000...] garbage.
 // Required for this server (stock RoF2 only parses 5-digit link IDs); leave true.
 bool isSaylinkFixEnabled = true;
+
+// isEvolvingLinkMaskEnabled zeroes the evolve-group value the client puts in the link body
+// (item object +0xEC). %04X pads and never truncates, so an item id above 0xFFFF spills the
+// body past 77 characters and the reader then shows the hash tail in front of the name
+// ("53Blood Spotted Robe (Legendary)"). ON: the body is well formed in this build, which is
+// also the state in which the client hard-crashes, so this build reproduces the crash by
+// design. The field-by-field body zeroing below makes this cave redundant.
+bool isEvolvingLinkMaskEnabled = true;
+
+// isCrashLoggerEnabled installs a first-chance vectored handler that writes the faulting
+// context (plus a stack window) to nms_veh.txt next to eqgame.exe. ON: it also sees the
+// exceptions IsBadReadPtr raises on purpose, so kernel32/ntdll faults are filtered out, and
+// the file handle is opened at load because CreateFile inside the handler can deadlock.
+bool isCrashLoggerEnabled = false;
+
+// isListWndHooksEnabled gates the three CListWnd detours (GetItemIcon, GetItemText,
+// SetColumnJustification). OFF: the multiclass name/level columns render stock and this DLL
+// never touches an item-window cell string - used to tell whether a client crash comes from
+// these hooks or from the client itself.
+bool isListWndHooksEnabled = true;
+
+// isStackOverflowCaptureEnabled reserves stack for the exception dispatcher
+// (SetThreadStackGuarantee) so a 0xC00000FD stack overflow can actually run the handler
+// above. Without the reserve the handler has no stack to run on and never produces a
+// capture - that is why the overflow branch of the crash logger stayed silent.
+bool isStackOverflowCaptureEnabled = false;
 
 // isFoodDrinkSpamDisabled if set to true will stop you are hungry/thirsty messages to display on client. If server side isn't disabled, you can still get negative effects.
 bool isFoodDrinkSpamDisabled = false;
@@ -83,6 +114,14 @@ bool isAAEnabledAtLvl1 = true;
 // Change the value in Hooks.cpp - Search for SCRIBE_DURATION_MS
 bool isToggleSpellBookOnScribeEnabled = true;
 
+// isBardCastBardHookEnabled if set to true keeps the EQ_Character::BardCastBard detour active:
+// non-bard spells return early so multiclass bards don't get song toggling / casting interruption.
+// Skipping the original for non-songs also suppresses the caster's own cast animation for every
+// non-song spell (the source of the "casting animations are broken" report 2026-11-06). While the
+// surgical fix is pending this is disabled and the detour passes every cast to the original.
+// Change the value in Hooks.cpp - Search for isBardCastBardHookEnabled
+
+
 
 // **** ITEM *******
 
@@ -100,6 +139,15 @@ static int Shields[] = {
 
 // areCustomNPCsEnabled if set to true will allow the NPCs defined in NPCs[] to be injected in game
 bool areCustomNPCsEnabled = false;
+
+// areRetroRacesEnabled if set to true remaps the race->model table at registration time
+// (CRaceGenderInfoManager::AddRaceGender) for clients in classic/old-models mode:
+// froglok 330 renders as the classic froglok (FRO), drakkin 522 as sarnak (SRW), and
+// vah shir 130 as kerran (CPM/CPF). AllLuclinPcModelsOff=TRUE flips all three; vah shir
+// additionally honors its own UseLuclinVahShirMale/Female keys (the stock client
+// special-cases 130 before the master switch). New-models clients keep standard models.
+// Requires the matching code registrations in the client's GlobalLoad_chr.txt files.
+bool areRetroRacesEnabled = true;
 
 // NPC Entry:
 // raceID is the index. If it's a new NPC, start at 733. You'll need to update the rule NPC:MaxRaceID

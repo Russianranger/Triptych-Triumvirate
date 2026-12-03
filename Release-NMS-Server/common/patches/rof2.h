@@ -22,7 +22,17 @@
 
 #include "../struct_strategy.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
 class EQStreamIdentifier;
+
+namespace EQ { class ItemInstance; }
+
+struct Spawn_Struct;
+struct PlayerProfile_Struct;
 
 namespace RoF2
 {
@@ -30,6 +40,10 @@ namespace RoF2
 	//these are the only public member of this namespace.
 	extern void Register(EQStreamIdentifier &into);
 	extern void Reload();
+
+	// Shroud inspection cache entry: native ItemPtr without an ItemPacket type
+	// or inventory count.
+	std::optional<std::vector<uint8_t>> SerializeShroudPreviewItem(const EQ::ItemInstance &instance);
 
 
 

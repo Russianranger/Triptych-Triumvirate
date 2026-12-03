@@ -11,7 +11,7 @@
 --  Part 1: move every Norrath's Keepers NPC in Lavastorm to 1392, 1003, 129
 --          and fan them out in an arc so they are not stacked on one loc.
 --
---          Verified against the PLAYER map (C:\Games\EQTriune\maps\lavastorm.txt,
+--          Verified against the PLAYER map (<client-root>\maps\lavastorm.txt,
 --          whose coordinates are the negative of server coords): the ground at
 --          1392, 1003 sits at z ~= 118.0, so the requested 129 stands just above
 --          it and is visible. The previous loc (1318-1345, 898-942, z 120) came

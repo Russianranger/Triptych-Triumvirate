@@ -141,7 +141,8 @@ void WorldDatabase::GetCharSelectInfo(uint32 account_id, EQApplicationPacket **o
 
 		memset(&pp, 0, sizeof(PlayerProfile_Struct));
 		memset(cse->Name, 0, sizeof(cse->Name));
-		strcpy(cse->Name, e.name.c_str());
+		// Bounded: a name filling the 64-byte field would lose its terminator to the Class write below.
+		strn0cpy(cse->Name, e.name.c_str(), sizeof(cse->Name));
 
 		// multi-classing
 		if (RuleB(Custom, MulticlassingEnabled)) {
@@ -440,6 +441,12 @@ void WorldDatabase::GetCharSelectInfo(uint32 account_id, EQApplicationPacket **o
 				}
 				else {
 					// Armor Materials/Models
+					// Char select is built before any spawn packet, so the client never
+					// sees a showhelm flag for it; honor the saved setting by leaving
+					// the head slot pre-zeroed (bare head).
+					if (matslot == EQ::textures::armorHead && e.show_helm == 0) {
+						continue;
+					}
 					uint32 color = (
 						pp.item_tint.Slot[matslot].UseTint ?
 							pp.item_tint.Slot[matslot].Color :

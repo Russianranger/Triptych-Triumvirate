@@ -99,7 +99,7 @@ UPDATE `spawn2` SET `x` = 920, `y` = -390, `z` = 3 WHERE `id` = 45000347 AND `ve
 -- =====================================================================
 -- PART 2 - Norrath's Keepers (npc_faction_id 1040) -> 1392, 1003, 129 (v0)
 --
--- Coordinates verified against the PLAYER map (C:\Games\EQTriune\maps\lavastorm.txt,
+-- Coordinates verified against the PLAYER map (<client-root>\maps\lavastorm.txt,
 -- whose coordinates are the negative of server coords): ground around 1392, 1003
 -- runs z 118.0 .. 124.6, so z = 129 stands just above the highest ground and the
 -- NPCs are visible. An earlier revision used 1318, 918 from the server's

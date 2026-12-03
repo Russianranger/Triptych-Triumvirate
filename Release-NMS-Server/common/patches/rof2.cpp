@@ -17,6 +17,7 @@
 	Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 */
 
+#include "character_select.h"
 #include "../global_define.h"
 #include "../eqemu_config.h"
 #include "../eqemu_logsys.h"
@@ -30,6 +31,8 @@
 #include "../misc_functions.h"
 #include "../strings.h"
 #include "../inventory_profile.h"
+#include "../housing_placeable.h"
+#include "../nms_housing_item_tail.h"
 #include "rof2_structs.h"
 #include "../reward_selection.h"
 #include "../rulesys.h"
@@ -44,6 +47,10 @@
 #include <cassert>
 #include <cinttypes>
 #include <memory>
+#include <optional>
+#include <set>
+#include <cstring>
+#include <vector>
 
 
 namespace RoF2
@@ -2174,7 +2181,14 @@ namespace RoF2
                 EQ::OutBuffer           ob;
                 EQ::OutBuffer::pos_type last_pos = ob.tellp();
 
-                ob.write((const char *)__emu_buffer, 4);
+                // Housing trophy stat items ride the ordinary tribute item packet on the wire;
+                // their internal tags only select the trophy-tribute slot typing in SerializeItem.
+                const uint32 wire_type =
+                    (old_item_pkt->PacketType == ItemPacketPersonalTrophy ||
+                     old_item_pkt->PacketType == ItemPacketGuildTrophy)
+                        ? uint32(ItemPacketTributeItem)
+                        : uint32(old_item_pkt->PacketType);
+                ob.write((const char *)&wire_type, 4);
 
                 SerializeItem(ob, (const EQ::ItemInstance *)int_struct->inst, int_struct->slot_id, 0,
                               old_item_pkt->PacketType);
@@ -2375,15 +2389,20 @@ namespace RoF2
 		// There are 2 different sized versions of this packet depending if a merc is hired or not
 		if (emu->MercStatus >= 0)
 		{
-			PacketSize += sizeof(structs::MercenaryDataUpdate_Struct) + (sizeof(structs::MercenaryData_Struct) - sizeof(structs::MercenaryStance_Struct)) * emu->MercCount;
+			// Per-row size: the client row prefix plus the variable name and
+			// stance pairs. MercUnk05 is NOT part of a row - RoF2 carries the
+			// available-slot capacity ONCE after the complete counted array.
+			PacketSize += sizeof(structs::MercenaryDataUpdate_Struct);
 
 			uint32 r;
 			uint32 k;
 			for (r = 0; r < emu->MercCount; r++)
 			{
+				PacketSize += sizeof(structs::MercenaryData_Struct) - sizeof(structs::MercenaryStance_Struct) - sizeof(uint32); // subtract Stances[1] and MercUnk05
 				PacketSize += sizeof(structs::MercenaryStance_Struct) * emu->MercData[r].StanceCount;
 				PacketSize += strlen(emu->MercData[r].MercName);	// Null Terminator size already accounted for in the struct
 			}
+			PacketSize += sizeof(uint32); // MercUnk05 - one trailing capacity word after all rows
 
 			outapp = new EQApplicationPacket(OP_MercenaryDataUpdate, PacketSize);
 			Buffer = (char *)outapp->pBuffer;
@@ -2416,8 +2435,8 @@ namespace RoF2
 					VARSTRUCT_ENCODE_TYPE(uint32, Buffer, emu->MercData[r].Stances[k].StanceIndex);
 					VARSTRUCT_ENCODE_TYPE(uint32, Buffer, emu->MercData[r].Stances[k].Stance);
 				}
-				VARSTRUCT_ENCODE_TYPE(uint32, Buffer, 1);	// MercUnk05
 			}
+			VARSTRUCT_ENCODE_TYPE(uint32, Buffer, emu->MercData[0].MercUnk05);	// available-slot capacity, once after all rows
 		}
 		else
 		{
@@ -2605,8 +2624,12 @@ namespace RoF2
 		outapp->WriteUInt32(0);		// Checksum, we will update this later
 		outapp->WriteUInt32(0);		// Checksum size, we will update this later
 
-		outapp->WriteUInt32(0);		// Unknown
-		outapp->WriteUInt32(0);		// Unknown
+		// Main=0, Alt shroud=1 + the Spirit Shroud template id. This is how the
+		// stock client enters shroud mode (Monster Abilities pane, monster
+		// points) straight from the zone-in profile -- upstream
+		// nightstalker6669/EQEmu writes these two dwords the same way.
+		outapp->WriteUInt32(emu->unknown0112 ? 1 : 0);	// Main=0, Alt shroud=1
+		outapp->WriteUInt32(emu->unknown0112);		// Spirit Shroud template ID
 
 
 		outapp->WriteUInt8(emu->gender);	// Gender
@@ -3600,14 +3623,10 @@ namespace RoF2
 		outapp->WriteSInt32(emu->expansion);
 		outapp->WriteSInt32(emu->category);
 		// NMS: the row's byte 144 is the client's per-row "shroud" flag
-		// (sub_4A1F80 returns *(row+144)). The AA window's monster-mode gate
-		// (sub_4A40F0) accepts a row only when
-		//   (holder->Shrouded == 1 || holder->Shrouded == 2) && row[144] != 0,
-		// so this byte must be set for the rows the *current form* may use. The
-		// decision is made server-side (Client::IsShroudAbilityForCurrentForm,
-		// from the guide mapping) and travels in emu->shroud_row; the classic
-		// ShroudPassive/ShroudActive categories stay accepted so hand-made
-		// category-3/4 content keeps working.
+		// (sub_4A1F80 returns *(row+144)). The Monster Abilities pane lists a row
+		// only when the profile marker put the client in shroud mode and this byte
+		// is set, so the decision travels in emu->shroud_row (the current form's
+		// own ranks). The classic 3/4 categories stay accepted for hand-made rows.
 		const bool is_shroud_row =
 			emu->shroud_row != 0 || emu->category == 3 || emu->category == 4;
 		outapp->WriteUInt8(is_shroud_row ? 1 : 0); // shroud
@@ -3631,6 +3650,15 @@ namespace RoF2
 	ENCODE(OP_SendCharInfo)
 	{
 		ENCODE_LENGTH_ATLEAST(CharacterSelect_Struct);
+		const auto layout = EQ::patches::GetCharacterSelectLayout(
+			(*p)->pBuffer, (*p)->size, constants::CHARACTER_CREATION_LIMIT,
+			sizeof(structs::CharacterSelect_Struct), sizeof(structs::CharacterSelectEntry_Struct));
+		if (!layout) {
+			LogNetcode("Invalid character select entries on outbound OP_SendCharInfo");
+			delete *p;
+			*p = nullptr;
+			return;
+		}
 		SETUP_VAR_ENCODE(CharacterSelect_Struct);
 
 		// Zero-character count shunt
@@ -3646,17 +3674,8 @@ namespace RoF2
 		emu_ptr += sizeof(CharacterSelect_Struct);
 		CharacterSelectEntry_Struct *emu_cse = (CharacterSelectEntry_Struct *)nullptr;
 
-		size_t names_length = 0;
-		size_t character_count = 0;
-		for (; character_count < emu->CharCount && character_count < constants::CHARACTER_CREATION_LIMIT; ++character_count) {
-			emu_cse = (CharacterSelectEntry_Struct *)emu_ptr;
-			names_length += strlen(emu_cse->Name);
-			emu_ptr += sizeof(CharacterSelectEntry_Struct);
-		}
-
-		size_t total_length = sizeof(structs::CharacterSelect_Struct)
-			+ character_count * sizeof(structs::CharacterSelectEntry_Struct)
-			+ names_length;
+		const size_t character_count = layout->name_lengths.size();
+		const size_t total_length    = layout->total_length;
 
 		ALLOC_VAR_ENCODE(structs::CharacterSelect_Struct, total_length);
 		structs::CharacterSelectEntry_Struct *eq_cse = (structs::CharacterSelectEntry_Struct *)nullptr;
@@ -3677,8 +3696,11 @@ namespace RoF2
 			emu_cse = (CharacterSelectEntry_Struct *)emu_ptr;
 			eq_cse = (structs::CharacterSelectEntry_Struct *)eq_ptr; // base address
 
-			strcpy(eq_cse->Name, emu_cse->Name);
-			eq_ptr += strlen(emu_cse->Name);
+			// Name[1] is a wire placeholder, not the destination object.
+			// The validated layout bounds this copy in the allocated packet.
+			const size_t name_length = layout->name_lengths[counter];
+			std::memcpy(eq_ptr + offsetof(structs::CharacterSelectEntry_Struct, Name), emu_cse->Name, name_length + 1);
+			eq_ptr += name_length;
 			eq_cse = (structs::CharacterSelectEntry_Struct *)eq_ptr; // offset address (base + name length offset)
 			eq_cse->Name[0] = '\0'; // (offset)eq_cse->Name[0] = (base)eq_cse->Name[strlen(emu_cse->Name)]
 
@@ -5045,9 +5067,19 @@ namespace RoF2
 			// SplineID -- no idea
 			Buffer += 8;
 			VARSTRUCT_ENCODE_TYPE(uint8, Buffer, emu->IsMercenary);
-			VARSTRUCT_ENCODE_STRING(Buffer, "0000000000000000"); // RealEstateItemGuid
-			VARSTRUCT_ENCODE_TYPE(uint32, Buffer, 0xffffffff); // RealEstateID
-			VARSTRUCT_ENCODE_TYPE(uint32, Buffer, 0xffffffff); // RealEstateItemID
+			// The original spawn tail binds an ordinary interactive NPC to housing custody.
+			// A bound service/pet actor carries the canonical 16-character GUID plus the estate
+			// and item ids; anything else sends the sentinel (zeroes + 0xffffffff) exactly as this
+			// encoder did before, so ordinary NPCs are byte-for-byte unchanged.
+			const bool housing_bound =
+				emu->housing_item_guid[16] == '\0' &&
+				std::strlen(emu->housing_item_guid) == 16 &&
+				std::strspn(emu->housing_item_guid, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+-") == 16 &&
+				emu->housing_estate_id && emu->housing_estate_id != 0xffffffff &&
+				emu->housing_item_id && emu->housing_item_id != 0xffffffff;
+			VARSTRUCT_ENCODE_STRING(Buffer, housing_bound ? emu->housing_item_guid : "0000000000000000"); // RealEstateItemGuid
+			VARSTRUCT_ENCODE_TYPE(uint32, Buffer, housing_bound ? emu->housing_estate_id : 0xffffffff); // RealEstateID
+			VARSTRUCT_ENCODE_TYPE(uint32, Buffer, housing_bound ? emu->housing_item_id : 0xffffffff); // RealEstateItemID
 			// 29 zero bytes follow
 			// PhysicsEffects follow here ... unsure what they are but it's a count followed by a struct like {spellid, casterid, effectid, baseeffect}
 			Buffer += 29;
@@ -5099,6 +5131,22 @@ namespace RoF2
 			void ResetStats() override {}
 			EQStreamManagerInterface *GetManager() const override { return nullptr; }
 		};
+	}
+
+	// Shroud inspection cache entry: a native ItemPtr without an ItemPacket
+	// type or inventory count. The only surviving shroud serializer; the
+	// spawn/profile/inventory/bank encoders were unused and are gone.
+	std::optional<std::vector<uint8_t>> SerializeShroudPreviewItem(const EQ::ItemInstance &instance)
+	{
+		if (!instance.GetUnscaledItem() || instance.GetMerchantSlot()) return std::nullopt;
+		std::unique_ptr<EQ::ItemInstance> root(instance.Clone());
+		if (!root) return std::nullopt;
+		if (root->IsClassBag()) root->Clear();
+		EQ::OutBuffer buffer;
+		SerializeItem(buffer, root.get(), EQ::invslot::slotCursor, 0, ItemPacketViewLink);
+		if (!buffer.good() || !buffer.size() || buffer.size() > 65535) return std::nullopt;
+		const auto bytes = buffer.str();
+		return std::vector<uint8_t>(bytes.begin(), bytes.end());
 	}
 
 	// ---------------------------------------------------------------------
@@ -5400,7 +5448,7 @@ namespace RoF2
 			GetLocalTime(&st);
 			char name[300];
 			snprintf(name, sizeof(name),
-				"C:\\EQS\\shroud_dump\\server_block_%02u%02u%02u_%02u%02u%02u%03u.bin",
+				"shroud_dump/server_block_%02u%02u%02u_%02u%02u%02u%03u.bin",
 				st.wYear % 100, st.wMonth, st.wDay, st.wHour, st.wMinute,
 				st.wSecond, st.wMilliseconds);
 			FILE *df = fopen(name, "wb");
@@ -5409,7 +5457,7 @@ namespace RoF2
 				fclose(df);
 			}
 			snprintf(name, sizeof(name),
-				"C:\\EQS\\shroud_dump\\server_spawn_%02u%02u%02u_%02u%02u%02u%03u.bin",
+				"shroud_dump/server_spawn_%02u%02u%02u_%02u%02u%02u%03u.bin",
 				st.wYear % 100, st.wMonth, st.wDay, st.wHour, st.wMinute,
 				st.wSecond, st.wMilliseconds);
 			df = fopen(name, "wb");
@@ -5422,7 +5470,7 @@ namespace RoF2
 
 #if NMS_SHROUD_DIAG
 		{
-			FILE *f = fopen("C:\\EQS\\shroud_dump\\server_shroud.log", "a");
+			FILE *f = fopen("shroud_dump/server_shroud.log", "a");
 			if (f) {
 				const uint8 *p = buf + 6 + spawn_len;
 				SYSTEMTIME st;
@@ -7006,6 +7054,26 @@ namespace RoF2
 
 		structs::InventorySlot_Struct slot_id{};
 		switch (packet_type) {
+		case ItemPacketPersonalTrophy:
+			// Housing trophy benefits: the client renders these from its trophy-tribute
+			// slot type (10 personal / 4 guild slots; slot_id_in is the window row).
+			if (slot_id_in < 0 || slot_id_in >= 10) {
+				return;
+			}
+			slot_id.Type = invtype::typeTrophyTribute;
+			slot_id.Slot = static_cast<uint16>(slot_id_in);
+			slot_id.SubIndex = 0xffff;
+			slot_id.AugIndex = 0xffff;
+			break;
+		case ItemPacketGuildTrophy:
+			if (slot_id_in < 0 || slot_id_in >= 4) {
+				return;
+			}
+			slot_id.Type = invtype::typeGuildTrophyTribute;
+			slot_id.Slot = static_cast<uint16>(slot_id_in);
+			slot_id.SubIndex = 0xffff;
+			slot_id.AugIndex = 0xffff;
+			break;
 		case ItemPacketLoot:
 			slot_id = ServerToRoF2CorpseSlot(slot_id_in);
 			break;
@@ -7046,7 +7114,13 @@ namespace RoF2
 
 			evotop.final_item_id    = inst->GetEvolveFinalItemID();
 			evotop.evolve_level     = item->EvolvingLevel;
-			evotop.progress         = inst->GetEvolveProgression();
+			// Maxed items never accrue at their final stage, so their stored
+			// progress reads 0 - the client renders that never-live state with
+			// a red icon border. Live showed maxed evolving items as purple
+			// (a full bar), so report 100% at max level.
+			evotop.progress         = (item->EvolvingLevel >= item->EvolvingMax)
+				                          ? 100.0
+				                          : inst->GetEvolveProgression();
 			evotop.activated        = inst->GetEvolveActivated();
 			evotop.evolve_max_level = item->EvolvingMax;
 
@@ -7428,7 +7502,12 @@ namespace RoF2
 		//evolve_string; // Some String, but being evolution related is just a guess
 
 		iqbs.Heirloom = 0;
-		iqbs.Placeable = 0;
+		// Reviewed catalog only. A "Misc && BagType == 0" heuristic was tried on 2026-11-12 and
+		// marked trade-skill bags ("Bag of Bread Loaves" and 160 more) placeable, which put them
+		// into placement mode in ordinary zones ("you must place this item in a lot"). Event
+		// furniture the catalogs miss goes in the generated header's extras instead.
+		const bool housing_placeable = HousingPlaceable::Is(item->ID);
+		iqbs.Placeable = housing_placeable ? 1 : 0;
 		iqbs.unknown_RoF_6 = 0;	// 0 New to March 21 2012 client
 		iqbs.unknown28 = -1;
 		iqbs.unknown29 = packet_type == ItemPacketInvalid ? 0xFF : 0;
@@ -7439,7 +7518,37 @@ namespace RoF2
 		iqbs.unknown38 = 0;
 		iqbs.unknown39 = packet_type == ItemPacketInvalid ? 0 : 1;;
 
-		ob.write((const char*)&iqbs, sizeof(RoF2::structs::ItemQuaternaryBodyStruct));
+		// The quaternary body is the item record's fixed head: the RoF2 client walks an
+		// item stream purely by position (head -> subitem count -> subitems -> next item),
+		// so its length must be exactly sizeof(ItemQuaternaryBodyStruct) -- 171 bytes, with
+		// Placeable at +96.
+		//
+		// DO NOT append a "housing metadata tail" here. A 72-byte block was appended between
+		// this write and the subitem count (2026-11-12, commit a0a64bb0) on the theory that
+		// the housing item reader consumes one. It does not: the client read that block's
+		// leading u32 as the subitem count (0 for ordinary items, 1 for the furniture
+		// catalog), so every record after the first in a stream was parsed 72 bytes early.
+		// In game that showed as gear/banked items existing server-side but rendering as
+		// empty slots -- exactly the first item of OP_CharInventory visible, everything
+		// after it lost. Proof: the same character's zone-in OP_CharInventory went
+		// 41934 -> 45030 bytes the moment that block shipped; 3096 = 43 records x 72.
+		// Placeable still travels in the body's own byte (+96), set from the furniture
+		// catalog below.
+		// Catalogue trophies carry the native housing tail: the client's trophy window keys the
+		// "Available Trophy Benefits" list on the per-item trophy benefit id, which only travels
+		// in that block. The head is 96 bytes (the tail supplies Placeable itself), and the tail
+		// length is fixed for a trophy (no pet filename, no sockets, no estate list) -- see
+		// common/nms_housing_item_tail.h for why the shape is "96 + tail" and not "171 + tail".
+		// Every other item keeps the historic body so this cannot touch ordinary gear.
+		uint32_t trophy_benefit = 0;
+
+		if (NmsHousingItemTail::TrophyBenefit(item->ID, trophy_benefit)) {
+			const auto tail = NmsHousingItemTail::EncodeTrophy(trophy_benefit);
+			ob.write((const char*)&iqbs, 96);
+			ob.write((const char*)tail.data(), tail.size());
+		} else {
+			ob.write((const char*)&iqbs, sizeof(RoF2::structs::ItemQuaternaryBodyStruct));
+		}
 
 		EQ::OutBuffer::pos_type count_pos = ob.tellp();
 		uint32 subitem_count = 0;

@@ -1497,13 +1497,17 @@ void QuestManager::movegrp(int zoneid, float x, float y, float z) {
 		return;
 	}
 
+	// Same-zone group teleports must keep the current instance, or the whole group is
+	// dropped into the base zone mid-encounter (see Client::MovePC(uint32, ...)).
+	const uint16 instance_id = (zoneid == zone->GetZoneID()) ? static_cast<uint16>(zone->GetInstanceID()) : 0;
+
 	if (Group *g = entity_list.GetGroupByClient(initiator)) {
-		g->TeleportGroup(owner, zoneid, 0, x, y, z, 0.0f);
+		g->TeleportGroup(owner, zoneid, instance_id, x, y, z, 0.0f);
 	} else {
 		if (Raid *r = entity_list.GetRaidByClient(initiator)) {
 			const auto group_id = r->GetGroup(initiator);
 			if (EQ::ValueWithin(group_id, 0, MAX_RAID_GROUPS)) {
-				r->TeleportGroup(owner, zoneid, 0, x, y, z, 0.0f, group_id);
+				r->TeleportGroup(owner, zoneid, instance_id, x, y, z, 0.0f, group_id);
 			} else {
 				initiator->MovePC(zoneid, x, y, z, 0.0f);
 			}
@@ -3394,6 +3398,15 @@ uint32 QuestManager::MerchantCountItem(uint32 NPCid, uint32 itemid) {
 	}
 
 	return Quant;	// return the quantity of itemid (0 if it was never found)
+}
+
+// Re-reads the merchantlist rows for every merchant NPC currently in the zone.
+// This is the only runtime path that refreshes static vendor stock (the merchant
+// table is loaded once at zone boot); quest::MerchantSetItem only touches the
+// temp list and refuses Class::AlternateCurrencyMerchant vendors, which sell
+// through merchantlist.alt_currency_cost instead.
+void QuestManager::ReloadMerchants() {
+	entity_list.ReloadMerchants();
 }
 
 std::string QuestManager::varlink(EQ::ItemInstance* inst)

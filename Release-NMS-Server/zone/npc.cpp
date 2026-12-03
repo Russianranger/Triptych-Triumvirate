@@ -301,6 +301,7 @@ NPC::NPC(const NPCType *npc_type_data, Spawn2 *in_respawn, const glm::vec4 &posi
 	m_skip_global_loot = npc_type_data->skip_global_loot;
 	m_skip_auto_scale  = npc_type_data->skip_auto_scale;
 	rare_spawn         = npc_type_data->rare_spawn;
+	rare_creature      = npc_type_data->rare_creature;
 	no_target_hotkey   = npc_type_data->no_target_hotkey;
 	primary_faction    = 0;
 	faction_amount     = npc_type_data->faction_amount;
@@ -2744,6 +2745,14 @@ void NPC::DoPetCommandAttack(Mob* target, bool force) {
 void NPC::DoPetCommandAssistOnTarget(Mob* target) {
 	if (!target) { return; }
 	if (target->GetOwnerOrSelf()->IsClient()) { return; }
+
+	// Assist is an implicit order, so it must lose to every explicit "do not
+	// initiate" pet state: /pet ghold, /pet hold, /pet stop and /pet regroup.
+	// The AddToHateList calls below pass pet_command = true, which skips the
+	// GHold/Hold gate in Mob::AddToHateList (attack.cpp), so without this
+	// guard an assisting pet ignores ghold and attacks the owner's target
+	// anyway -- which is exactly what makes /pet ghold look broken.
+	if (IsGHeld() || IsHeld() || IsPetStop() || IsPetRegroup()) { return; }
 
 	Client* owner = DoPetCommandChecks(PET_ATTACK);
 	if (!owner && GetSwarmOwner()) {
@@ -5481,7 +5490,8 @@ void NPC::DescribeSpecialAbilities(Client* c)
 		SpecialAbility::AssassinateImmunity,
 		SpecialAbility::HeadshotImmunity,
 		SpecialAbility::BotAggroImmunity,
-		SpecialAbility::BotDamageImmunity
+		SpecialAbility::BotDamageImmunity,
+		SpecialAbility::BlindImmunity
 	};
 
 	// These abilities have parameters that need to be parsed out individually

@@ -4,14 +4,21 @@
 #include <luabind/luabind.hpp>
 #include <cmath>
 #include <limits>
+#include <cstdlib>
+#include <cerrno>
 
 #include "client.h"
+#include "vergalid_mission_lua.h"
+#include "nms_marriage.h"
+#include "nms_window.h"
 #include "dynamic_zone.h"
 #include "expedition_request.h"
 #include "lua_client.h"
+#include "tss_ashengate.h"
 #include "achievement_state_updates.h"
 #include "lua_expedition.h"
 #include "lua_npc.h"
+#include "lua_corpse.h"
 #include "lua_item.h"
 #include "lua_iteminst.h"
 #include "lua_inventory.h"
@@ -71,6 +78,129 @@ void Lua_Client::SendWaypointList() {
 bool Lua_Client::UnlockWaypoint(std::string waypoint_shortname) {
 	Lua_Safe_Call_Bool();
 	return self->UnlockWaypoint(waypoint_shortname);
+}
+
+// ---------------------------------------------------------------------------
+// NMS script windows (arcade); engine lives in nms_window.cpp
+// ---------------------------------------------------------------------------
+int Lua_Client::NMSWindowOpen(std::string key, std::string title, int w, int h, int flags) {
+	Lua_Safe_Call_Int();
+	return EQ::NMS::GetWindows(self).Open(key, title, w, h, flags);
+}
+
+bool Lua_Client::NMSWindowClose(int window_id) {
+	Lua_Safe_Call_Bool();
+	return EQ::NMS::GetWindows(self).Close(window_id);
+}
+
+bool Lua_Client::NMSWindowClear(int window_id) {
+	Lua_Safe_Call_Bool();
+	return EQ::NMS::GetWindows(self).Clear(window_id);
+}
+
+bool Lua_Client::NMSWindowIsOpen(int window_id) {
+	Lua_Safe_Call_Bool();
+	return EQ::NMS::GetWindows(self).IsOpen(window_id);
+}
+
+bool Lua_Client::NMSWindowIsSupported() {
+	Lua_Safe_Call_Bool();
+	return EQ::NMS::GetWindows(self).IsSupported();
+}
+
+bool Lua_Client::NMSWindowSend(int window_id) {
+	Lua_Safe_Call_Bool();
+	return EQ::NMS::GetWindows(self).Send(window_id);
+}
+
+int Lua_Client::NMSWindowAddHeader(int window_id, std::string text, std::string color) {
+	Lua_Safe_Call_Int();
+	return EQ::NMS::GetWindows(self).AddHeader(window_id, text, color);
+}
+
+int Lua_Client::NMSWindowAddText(int window_id, std::string text, std::string color, bool wrap) {
+	Lua_Safe_Call_Int();
+	return EQ::NMS::GetWindows(self).AddText(window_id, text, color, wrap);
+}
+
+int Lua_Client::NMSWindowAddSeparator(int window_id) {
+	Lua_Safe_Call_Int();
+	return EQ::NMS::GetWindows(self).AddSeparator(window_id);
+}
+
+int Lua_Client::NMSWindowAddSameLine(int window_id) {
+	Lua_Safe_Call_Int();
+	return EQ::NMS::GetWindows(self).AddSameLine(window_id);
+}
+
+int Lua_Client::NMSWindowAddButton(int window_id, std::string label, int action, std::string color) {
+	Lua_Safe_Call_Int();
+	return EQ::NMS::GetWindows(self).AddButton(window_id, label, action, color);
+}
+
+bool Lua_Client::NMSWindowSetButton(int window_id, int widget, std::string label, std::string color, bool disabled) {
+	Lua_Safe_Call_Bool();
+	return EQ::NMS::GetWindows(self).SetButton(window_id, widget, label, color, disabled);
+}
+
+int Lua_Client::NMSWindowAddTablePacked(int window_id, int cols, std::string packed_cells) {
+	Lua_Safe_Call_Int();
+	return EQ::NMS::GetWindows(self).AddTablePacked(window_id, cols, packed_cells);
+}
+
+int Lua_Client::NMSWindowAddProgress(int window_id, double fraction, std::string color, std::string overlay) {
+	Lua_Safe_Call_Int();
+	return EQ::NMS::GetWindows(self).AddProgress(window_id, fraction, color, overlay);
+}
+
+bool Lua_Client::NMSWindowSetProgress(int window_id, int widget, double fraction, std::string overlay) {
+	Lua_Safe_Call_Bool();
+	return EQ::NMS::GetWindows(self).SetProgress(window_id, widget, fraction, overlay);
+}
+
+int Lua_Client::NMSWindowAddInput(int window_id, int action, int maxlen, std::string text) {
+	Lua_Safe_Call_Int();
+	return EQ::NMS::GetWindows(self).AddInput(window_id, action, maxlen, text);
+}
+
+bool Lua_Client::NMSWindowSetText(int window_id, int widget, std::string text) {
+	Lua_Safe_Call_Bool();
+	return EQ::NMS::GetWindows(self).SetText(window_id, widget, text);
+}
+
+int Lua_Client::NMSWindowAddIcon(int window_id, int icon_id, int size) {
+	Lua_Safe_Call_Int();
+	return EQ::NMS::GetWindows(self).AddIcon(window_id, icon_id, size);
+}
+
+int Lua_Client::NMSWindowAddItemLink(int window_id, int item_id) {
+	Lua_Safe_Call_Int();
+	return EQ::NMS::GetWindows(self).AddItemLink(window_id, item_id);
+}
+
+bool Lua_Client::NMSWindowSetStyle(int window_id, std::string bg, std::string border, int rounding, int border_px) {
+	Lua_Safe_Call_Bool();
+	return EQ::NMS::GetWindows(self).SetStyle(window_id, bg, border, rounding, border_px);
+}
+
+int Lua_Client::NMSWindowAddCanvas(int window_id, int cw, int ch) {
+	Lua_Safe_Call_Int();
+	return EQ::NMS::GetWindows(self).AddCanvas(window_id, cw, ch);
+}
+
+bool Lua_Client::NMSWindowCanvasBegin(int window_id, int widget) {
+	Lua_Safe_Call_Bool();
+	return EQ::NMS::GetWindows(self).BeginCanvasFrame(window_id, widget);
+}
+
+bool Lua_Client::NMSWindowCanvasPiece(int window_id, int widget, std::string spec) {
+	Lua_Safe_Call_Bool();
+	return EQ::NMS::GetWindows(self).AddCanvasPieceCSV(window_id, widget, spec);
+}
+
+bool Lua_Client::NMSWindowCanvasGrid(int window_id, int widget, std::string spec, std::string packed_colors) {
+	Lua_Safe_Call_Bool();
+	return EQ::NMS::GetWindows(self).AddCanvasGridCSV(window_id, widget, spec, packed_colors);
 }
 
 bool Lua_Client::IsWaypointUnlocked(std::string waypoint_shortname) {
@@ -1678,6 +1808,94 @@ std::string Lua_Client::GetSharedTaskIdentity()
 	return identity > 0 ? std::to_string(identity) : std::string{};
 }
 
+uint16 Lua_Client::GetSharedTaskInstanceID(uint32 task_id, uint32 zone_id, uint32 zone_version)
+{
+	Lua_Safe_Call_Int();
+	const auto identity = self->GetSharedTaskId();
+	const auto *state = self->GetTaskState();
+	if (identity <= 0 || !state || !task_id || !zone_id ||
+		state->GetActiveSharedTask().task_id != task_id) {
+		return 0;
+	}
+	auto rows = database.QueryDatabase(fmt::format(
+		"SELECT i.id FROM shared_tasks st "
+		"JOIN shared_task_members m ON m.shared_task_id=st.id AND m.character_id={} "
+		"JOIN shared_task_dynamic_zones z ON z.shared_task_id=st.id "
+		"JOIN dynamic_zones dz ON dz.id=z.dynamic_zone_id "
+		"JOIN instance_list i ON i.id=dz.instance_id "
+		"WHERE st.id={} AND st.task_id={} AND i.zone={} AND i.version={} "
+		"AND st.completion_time IS NULL AND (st.expire_time IS NULL OR st.expire_time>NOW()) "
+		"AND (i.never_expires=1 OR i.expire_at>UNIX_TIMESTAMP()) LIMIT 2",
+		self->CharacterID(), identity, task_id, zone_id, zone_version), false);
+	if (!rows.Success() || rows.RowCount() != 1) return 0;
+	const auto instance = Strings::ToUnsignedInt((*rows.begin())[0], 0);
+	return instance > 0 && instance <= UINT16_MAX ? uint16(instance) : 0;
+}
+
+namespace {
+std::optional<uint64_t> FallOccurrence(const std::string &text)
+{
+	if (text.empty()) return std::nullopt;
+	errno = 0;
+	char *end = nullptr;
+	const auto value = std::strtoull(text.c_str(), &end, 10);
+	if (errno || !end || *end || value == 0) return std::nullopt;
+	return value;
+}
+}
+
+bool Lua_Client::IsSpiritShrouded()
+{
+	Lua_Safe_Call_Bool();
+	return self->IsSpiritShrouded();
+}
+
+uint32 Lua_Client::GetFallShroudSelectedTemplate(std::string occurrence)
+{
+	Lua_Safe_Call_Int();
+	const auto run = FallOccurrence(occurrence);
+	if (!run) return 0;
+	const auto selected = self->FallShroudSelectedTemplate(*run);
+	return selected ? *selected : 0;
+}
+
+bool Lua_Client::ApplyFallEscrow(std::string occurrence, uint32 template_id)
+{
+	Lua_Safe_Call_Bool();
+	const auto run = FallOccurrence(occurrence);
+	return run && template_id && self->ApplyFallEscrow(*run, template_id);
+}
+
+bool Lua_Client::HasFallOfIllsalinProfile(std::string occurrence, uint32 instance)
+{
+	Lua_Safe_Call_Bool();
+	const auto run = FallOccurrence(occurrence);
+	return run && instance && self->HasFallOfIllsalinProfile(*run, instance);
+}
+
+bool Lua_Client::EnterFallOfIllsalin(Lua_NPC npc)
+{
+	Lua_Safe_Call_Bool();
+	auto *actor = static_cast<NPC *>(npc);
+	return actor && self->EnterFallOfIllsalin(*actor);
+}
+
+bool Lua_Client::RegisterFallOfIllsalinCommanderCorpse(std::string occurrence, uint32 instance, Lua_Corpse corpse)
+{
+	Lua_Safe_Call_Bool();
+	const auto run = FallOccurrence(occurrence);
+	auto *body = static_cast<Corpse *>(corpse);
+	return run && instance && body && self->RegisterFallOfIllsalinCommanderCorpse(*run, instance, *body);
+}
+
+bool Lua_Client::ExitFallOfIllsalin(std::string occurrence, uint32 instance, Lua_NPC npc)
+{
+	Lua_Safe_Call_Bool();
+	const auto run = FallOccurrence(occurrence);
+	auto *actor = static_cast<NPC *>(npc);
+	return run && instance && actor && self->ExitFallOfIllsalin(*run, instance, *actor);
+}
+
 // NMS: instance version of the zone this client is in (lua mirror of the perl
 // binding used by the King of the Monsters moors v40 monster mission gating).
 uint32 Lua_Client::GetZoneInstanceVersion()
@@ -1766,6 +1984,44 @@ void Lua_Client::OpenLFGuildWindow() {
 void Lua_Client::OpenShroudWindow(Lua_Mob npc) {
 	Lua_Safe_Call_Void();
 	self->OpenShroudWindow(npc);
+}
+
+// Mission-scoped spirit-shroud window: client:OpenShroudWindowFor(npc, {ids}).
+// The caller decides which forms appear, so one NPC can serve a whole family of
+// mission forms (the live OMM missions handed the window a fixed set the same
+// way) instead of every branch needing its own keeper.
+void Lua_Client::OpenShroudWindowFor(Lua_Mob npc, luabind::object ids) {
+	Lua_Safe_Call_Void();
+
+	if (luabind::type(ids) != LUA_TTABLE) {
+		return;
+	}
+
+	std::vector<uint32> wanted;
+	for (int i = 1; i <= MAXCHOOSERENTRIES; ++i) {
+		auto cur = ids[i];
+		if (luabind::type(cur) == LUA_TNUMBER) {
+			wanted.push_back(luabind::object_cast<uint32>(cur));
+		}
+	}
+
+	if (wanted.empty()) {
+		return;
+	}
+
+	self->OpenShroudWindowFor(npc, wanted);
+}
+
+void Lua_Client::ApplySpiritShroud(uint32 template_id) {
+	Lua_Safe_Call_Void();
+	// A quest apply is the entitlement: waive the keeper entitlement_key the
+	// same way a mission-scoped window does (client.h EnterNativeShroud).
+	self->EnterNativeShroud(template_id, true);
+}
+
+void Lua_Client::RemoveSpiritShroud() {
+	Lua_Safe_Call_Void();
+	self->RestoreNativeShroud();
 }
 
 void Lua_Client::RemoveShroud() {
@@ -3530,6 +3786,22 @@ void Lua_Client::SetBucket(std::string bucket_name, std::string bucket_value, st
 	self->SetBucket(bucket_name, bucket_value, expiration);
 }
 
+bool Lua_Client::MarryTo(Lua_Client other)
+{
+	Lua_Safe_Call_Bool();
+	Client *other_client = other;
+	if (!other_client) {
+		return false;
+	}
+	return Marriage::Marry(self, other_client);
+}
+
+bool Lua_Client::IsMarried()
+{
+	Lua_Safe_Call_Bool();
+	return Marriage::IsMarried(self->CharacterID());
+}
+
 void Lua_Client::GrantAllAAPoints()
 {
 	Lua_Safe_Call_Void();
@@ -3989,6 +4261,72 @@ luabind::object Lua_Client::GetKeyRing(lua_State* L)
 	return lua_table;
 }
 
+std::string Lua_Client::GetVergalidMissionUUID(uint32 task)
+{
+	Lua_Safe_Call_String();
+	return VergalidMission::UUID(*self, task);
+}
+
+std::string Lua_Client::GetVergalidEventLockout(const std::string& event)
+{
+	Lua_Safe_Call_String();
+	return VergalidMission::EventStatus(*self, event);
+}
+
+bool Lua_Client::AddVergalidEventLockout(const std::string& event)
+{
+	Lua_Safe_Call_Bool();
+	return VergalidMission::AwardEvent(*self, event);
+}
+
+bool Lua_Client::HasVergalidEventLoot(const std::string& event)
+{
+	Lua_Safe_Call_Bool();
+	return VergalidMission::EventLoot(*self, event);
+}
+
+bool Lua_Client::ReceiveVergalidDoomingExile(Lua_Mob caster)
+{
+	Lua_Safe_Call_Bool();
+	return VergalidMission::ReceiveDoomingExile(*self, caster);
+}
+
+bool Lua_Client::HasAshengateFaction(uint32 version, bool kindly)
+{
+	Lua_Safe_Call_Bool();
+	return TssAshengate::HasFaction(*self, version, kindly);
+}
+
+bool Lua_Client::HasAshengateVergalidMark()
+{
+	Lua_Safe_Call_Bool();
+	return TssAshengate::HasMark(*self);
+}
+
+bool Lua_Client::ReconcileAshengateGive()
+{
+	Lua_Safe_Call_Bool();
+	return TssAshengate::ReconcileGive(*self);
+}
+
+bool Lua_Client::CommitAshengateSabotage()
+{
+	Lua_Safe_Call_Bool();
+	return TssAshengate::CommitSabotage(*self);
+}
+
+bool Lua_Client::ConsumeAshengateMark(int slot)
+{
+	Lua_Safe_Call_Bool();
+	return TssAshengate::ConsumeMark(*self, slot);
+}
+
+bool Lua_Client::AshengateQualified(uint32 version)
+{
+	Lua_Safe_Call_Bool();
+	return TssAshengate::Qualified(*self, version);
+}
+
 luabind::scope lua_register_client() {
 	return luabind::class_<Lua_Client, Lua_Mob>("Client")
 	.def(luabind::constructor<>())
@@ -4074,7 +4412,26 @@ luabind::scope lua_register_client() {
 	.def("ClearZoneFlag", (void(Lua_Client::*)(uint32))&Lua_Client::ClearZoneFlag)
 	.def("CompleteAchievement", (bool(Lua_Client::*)(uint32))&Lua_Client::CompleteAchievement)
 	.def("CompleteSharedTaskAchievement", &Lua_Client::CompleteSharedTaskAchievement)
+	.def("GetVergalidMissionUUID", &Lua_Client::GetVergalidMissionUUID)
+	.def("GetVergalidEventLockout", &Lua_Client::GetVergalidEventLockout)
+	.def("AddVergalidEventLockout", &Lua_Client::AddVergalidEventLockout)
+	.def("HasVergalidEventLoot", &Lua_Client::HasVergalidEventLoot)
+	.def("ReceiveVergalidDoomingExile", &Lua_Client::ReceiveVergalidDoomingExile)
+	.def("HasAshengateFaction", &Lua_Client::HasAshengateFaction)
+	.def("HasAshengateVergalidMark", &Lua_Client::HasAshengateVergalidMark)
+	.def("ReconcileAshengateGive", &Lua_Client::ReconcileAshengateGive)
+	.def("CommitAshengateSabotage", &Lua_Client::CommitAshengateSabotage)
+	.def("ConsumeAshengateMark", &Lua_Client::ConsumeAshengateMark)
+	.def("AshengateQualified", &Lua_Client::AshengateQualified)
 	.def("GetSharedTaskIdentity", &Lua_Client::GetSharedTaskIdentity)
+	.def("GetSharedTaskInstanceID", &Lua_Client::GetSharedTaskInstanceID)
+	.def("IsSpiritShrouded", &Lua_Client::IsSpiritShrouded)
+	.def("GetFallShroudSelectedTemplate", &Lua_Client::GetFallShroudSelectedTemplate)
+	.def("ApplyFallEscrow", &Lua_Client::ApplyFallEscrow)
+	.def("HasFallOfIllsalinProfile", &Lua_Client::HasFallOfIllsalinProfile)
+	.def("EnterFallOfIllsalin", &Lua_Client::EnterFallOfIllsalin)
+	.def("RegisterFallOfIllsalinCommanderCorpse", &Lua_Client::RegisterFallOfIllsalinCommanderCorpse)
+	.def("ExitFallOfIllsalin", &Lua_Client::ExitFallOfIllsalin)
 	.def("GetZoneInstanceVersion", &Lua_Client::GetZoneInstanceVersion)
 	.def("GetTaskActivityDoneCount", (int(Lua_Client::*)(int,int))&Lua_Client::GetTaskActivityDoneCount)
 	.def("CompleteTask", (bool(Lua_Client::*)(int))&Lua_Client::CompleteTask)
@@ -4347,6 +4704,30 @@ luabind::scope lua_register_client() {
 	.def("LeaveGroup", (void(Lua_Client::*)(void))&Lua_Client::LeaveGroup)
 	.def("LoadPEQZoneFlags", (void(Lua_Client::*)(void))&Lua_Client::LoadPEQZoneFlags)
 	.def("LoadZoneFlags", (void(Lua_Client::*)(void))&Lua_Client::LoadZoneFlags)
+	.def("NMSWindowOpen", (int(Lua_Client::*)(std::string,std::string,int,int,int))&Lua_Client::NMSWindowOpen)
+	.def("NMSWindowClose", (bool(Lua_Client::*)(int))&Lua_Client::NMSWindowClose)
+	.def("NMSWindowClear", (bool(Lua_Client::*)(int))&Lua_Client::NMSWindowClear)
+	.def("NMSWindowIsOpen", (bool(Lua_Client::*)(int))&Lua_Client::NMSWindowIsOpen)
+	.def("NMSWindowIsSupported", (bool(Lua_Client::*)(void))&Lua_Client::NMSWindowIsSupported)
+	.def("NMSWindowSend", (bool(Lua_Client::*)(int))&Lua_Client::NMSWindowSend)
+	.def("NMSWindowAddHeader", (int(Lua_Client::*)(int,std::string,std::string))&Lua_Client::NMSWindowAddHeader)
+	.def("NMSWindowAddText", (int(Lua_Client::*)(int,std::string,std::string,bool))&Lua_Client::NMSWindowAddText)
+	.def("NMSWindowAddSeparator", (int(Lua_Client::*)(int))&Lua_Client::NMSWindowAddSeparator)
+	.def("NMSWindowAddSameLine", (int(Lua_Client::*)(int))&Lua_Client::NMSWindowAddSameLine)
+	.def("NMSWindowAddButton", (int(Lua_Client::*)(int,std::string,int,std::string))&Lua_Client::NMSWindowAddButton)
+	.def("NMSWindowSetButton", (bool(Lua_Client::*)(int,int,std::string,std::string,bool))&Lua_Client::NMSWindowSetButton)
+	.def("NMSWindowAddTable", (int(Lua_Client::*)(int,int,std::string))&Lua_Client::NMSWindowAddTablePacked)
+	.def("NMSWindowAddProgress", (int(Lua_Client::*)(int,double,std::string,std::string))&Lua_Client::NMSWindowAddProgress)
+	.def("NMSWindowSetProgress", (bool(Lua_Client::*)(int,int,double,std::string))&Lua_Client::NMSWindowSetProgress)
+	.def("NMSWindowAddInput", (int(Lua_Client::*)(int,int,int,std::string))&Lua_Client::NMSWindowAddInput)
+	.def("NMSWindowSetText", (bool(Lua_Client::*)(int,int,std::string))&Lua_Client::NMSWindowSetText)
+	.def("NMSWindowAddIcon", (int(Lua_Client::*)(int,int,int))&Lua_Client::NMSWindowAddIcon)
+	.def("NMSWindowAddItemLink", (int(Lua_Client::*)(int,int))&Lua_Client::NMSWindowAddItemLink)
+	.def("NMSWindowSetStyle", (bool(Lua_Client::*)(int,std::string,std::string,int,int))&Lua_Client::NMSWindowSetStyle)
+	.def("NMSWindowAddCanvas", (int(Lua_Client::*)(int,int,int))&Lua_Client::NMSWindowAddCanvas)
+	.def("NMSWindowCanvasBegin", (bool(Lua_Client::*)(int,int))&Lua_Client::NMSWindowCanvasBegin)
+	.def("NMSWindowCanvasPiece", (bool(Lua_Client::*)(int,int,std::string))&Lua_Client::NMSWindowCanvasPiece)
+	.def("NMSWindowCanvasGrid", (bool(Lua_Client::*)(int,int,std::string,std::string))&Lua_Client::NMSWindowCanvasGrid)
 	.def("LockSharedTask", &Lua_Client::LockSharedTask)
 	.def("MarkSingleCompassLoc", (void(Lua_Client::*)(float,float,float))&Lua_Client::MarkSingleCompassLoc)
 	.def("MarkSingleCompassLoc", (void(Lua_Client::*)(float,float,float,int))&Lua_Client::MarkSingleCompassLoc)
@@ -4389,7 +4770,10 @@ luabind::scope lua_register_client() {
 	.def("NukeItem", (void(Lua_Client::*)(uint32,int))&Lua_Client::NukeItem)
 	.def("OpenLFGuildWindow", (void(Lua_Client::*)(void))&Lua_Client::OpenLFGuildWindow)
 	.def("OpenShroudWindow", (void(Lua_Client::*)(Lua_Mob))&Lua_Client::OpenShroudWindow)
+	.def("OpenShroudWindowFor", (void(Lua_Client::*)(Lua_Mob, luabind::object))&Lua_Client::OpenShroudWindowFor)
 	.def("ApplyShroud", (void(Lua_Client::*)(uint32_t))&Lua_Client::ApplyShroud)
+	.def("ApplySpiritShroud", (void(Lua_Client::*)(uint32_t))&Lua_Client::ApplySpiritShroud)
+	.def("RemoveSpiritShroud", (void(Lua_Client::*)(void))&Lua_Client::RemoveSpiritShroud)
 	.def("RemoveShroud", (void(Lua_Client::*)(void))&Lua_Client::RemoveShroud)
 	.def("RemoveShroudSilent", (void(Lua_Client::*)(void))&Lua_Client::RemoveShroudSilent)
 	.def("PlayMP3", (void(Lua_Client::*)(std::string))&Lua_Client::PlayMP3)
@@ -4500,6 +4884,8 @@ luabind::scope lua_register_client() {
 	.def("SetAccountBucket", (void(Lua_Client::*)(std::string,std::string,std::string))&Lua_Client::SetAccountBucket)
 	.def("SetBucket", (void(Lua_Client::*)(std::string,std::string))&Lua_Client::SetBucket)
 	.def("SetBucket", (void(Lua_Client::*)(std::string,std::string,std::string))&Lua_Client::SetBucket)
+	.def("MarryTo", &Lua_Client::MarryTo)
+	.def("IsMarried", &Lua_Client::IsMarried)
 	.def("SetClientMaxLevel", (void(Lua_Client::*)(int))&Lua_Client::SetClientMaxLevel)
 	.def("SetConsumption", (void(Lua_Client::*)(int, int))&Lua_Client::SetConsumption)
 	.def("SetDeity", (void(Lua_Client::*)(int))&Lua_Client::SetDeity)

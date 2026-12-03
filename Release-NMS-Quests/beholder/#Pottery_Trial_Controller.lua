@@ -82,6 +82,9 @@ local seen_unshrouded = {} -- char_id -> true (present last poll)
 local prepared = {}        -- char_id -> true once dressed
 local illusion_sent = {}   -- char_id -> true once the pot illusion went out
 local empty_polls = 0
+-- The shroud apply zones the client to itself; the trial has no golem during
+-- the decoy-zone reload, so hold the fail until the hop has settled.
+local shroud_grace_until = 0
 local poll_count = 0
 
 local function stage_number()
@@ -209,7 +212,7 @@ local function fail_trial()
 		client:Message(MT.Red, "Your clay is unfit for the kiln. You are cast out of the expedition.")
 		client:SendSound()
 		strip_dressing(client)
-		client:RemoveShroud()
+		client:RemoveSpiritShroud()
 	end
 	eq.set_timer("pottery_fail_kick", 5000)
 end
@@ -291,7 +294,7 @@ local function win_trial()
 	eq.zone_emote(15, "The kiln ward falls silent. Pimm's voice echoes from the Bazaar: 'Magnificent! Fire it, glaze it, ship it!'")
 	for _, client in ipairs(golems_in_zone(members_in_zone())) do
 		strip_dressing(client)
-		client:RemoveShroud()
+		client:RemoveSpiritShroud()
 		local skill = client:GetSkill(POTTERY_SKILL)
 		if skill < POTTERY_CAP then
 			local gain = math.min(30, POTTERY_CAP - skill)
@@ -374,7 +377,7 @@ function event_timer(e)
 		local members = members_in_zone()
 		if #members == 0 then
 			empty_polls = empty_polls + 1
-			if empty_polls >= EMPTY_POLLS_TO_FAIL then
+			if empty_polls >= EMPTY_POLLS_TO_FAIL and os.time() >= shroud_grace_until then
 				fail_trial()
 			end
 			return
@@ -386,7 +389,7 @@ function event_timer(e)
 		for _, client in ipairs(members) do
 			if client:GetHP() <= 0 then
 				strip_dressing(client)
-				client:RemoveShroudSilent()
+				client:RemoveSpiritShroud()
 				fail_trial()
 				return
 			end
@@ -406,7 +409,8 @@ function event_timer(e)
 			local id = client:CharacterID()
 			if not in_form(client) then
 				if seen_unshrouded[id] then
-					client:ApplyShroud(SHROUD_ID)
+					client:ApplySpiritShroud(120125)
+					shroud_grace_until = os.time() + 15
 					dismiss_pets(client)
 					-- Live-like: the shroud strips the real character's buffs
 					-- (their haste / regen / shields would ride along otherwise).

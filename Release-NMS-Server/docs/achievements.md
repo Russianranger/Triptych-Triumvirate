@@ -302,6 +302,36 @@ has loaded automatic reward entries or a valid selectable set.
 
 ## Runtime policy and authoring boundary
 
+### Shroud exclusion (2026-11-14)
+
+A character wearing a shroud form is a temporary monster: its class, level,
+skills, kills and loot are not the character's. **No achievement progress,
+completion, or reward claim happens while `Client::IsShrouded()` is true**
+(GMs exempt). That is enforced in one place — `AchievementProgressAllowed()` in
+`zone/client_achievements.cpp` — and every entry point calls it:
+
+- the nine `UpdateAchievementFor*` event feeds (kill, level, task, zone, loot,
+  tradeskill, skill, AA) plus the deferred-update drain and the periodic
+  ownership reconcile;
+- `SetAchievementProgress` and `CompleteAchievement`, which the Lua and Perl
+  bindings and the `#achievement` GM command all funnel through;
+- the inventory-ownership reconcile (`FlushAchievementInventoryUpdate`);
+- `ClaimAchievementReward`, so a reward window left over from a legitimate
+  completion waits until the character is itself again.
+
+Why: a Warrior form (Bear Beast 70) fired the class-proficiency lines for the
+form's class *and* the character's multiclass set (Warrior/Bard/Rogue/Berserker
+Proficiency I–III), each paying a Select-a-Reward choice of AA points or
+Triune of Fate. The reward window also offered the currency before the form was
+removed.
+
+The AA-point grant was rolled back by the shroud snapshot restore on unshroud
+(`m_shroud_saved_pp`), but the achievement completions persisted, so the
+exclusion is on the *earning* side. Existing completions earned this way are not
+auto-reverted — remove them deliberately if needed
+(`character_achievements`, `character_achievement_progress`,
+`character_achievement_rewards`, `character_achievement_reward_selections`).
+
 The normalized content tables, character-state tables, criterion values, reward
 types, SQL examples, and Lua/Perl recipes are documented in
 [Achievement content authoring](achievement_authoring.md). The shared reward
@@ -779,6 +809,17 @@ used by the runtime implementation;
 - Non-shared task-completion criteria require
   `TaskSystem:RecordCompletedTasks`, because the durable history row is the
   replay and reward-safety boundary.
+- **Slayer line (2026-11-03)**: the Live Slayer achievements (11000000-band;
+  142 of 180 enabled via entries 317-330) run side-by-side with the NMS
+  slayer-title system — `NMS_slayer_utils.pl` and its title_sets 10001-11095
+  stay untouched and keep granting the Hunter/Slayer/Destroyer/Executioner/
+  Annihilator ladder from the account kill counters. The achievements read the
+  same counters: `Reconcile()` seeds each slayer component from the matching
+  kill counter on login, and live kills flow through the native
+  `NpcRaceKill` event, so the two systems always agree. Slayer reward sets
+  (9508300+) grant AA + Triunes + a 302000-band suffix title; they never
+  reference NMS title_sets. The 38 deferred defs and 6 over-length titles are
+  registered in [slayer_bridge_deferred.csv](slayer_bridge_deferred.csv).
 - `#reload achievements` reloads achievement content in the current zone
   process. `#reload achievements global` reloads every zone process, including
   sleeping processes that may boot a zone later.

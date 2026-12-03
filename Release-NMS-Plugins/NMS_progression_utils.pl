@@ -599,9 +599,9 @@ sub SetSubflag {
                 $client->UnlockWaypoint("iceclad");
             }
 
-            if ($stage eq 'PoP') {     
-                $client->KeyRingAdd(22198);
-            }
+            # PoP no longer grants keyring 22198 (The Scepter of Shadows):
+            # Vex Thal entry is the scepter quest chain / keyed umbral door.
+            # Existing keyring rows were kept (grandfathered).
 
             UpdateCharMaxLevel($client);
             UpdateRaceClassLocks($client);
@@ -1260,6 +1260,98 @@ sub MemoryCongrats {
     quest::we(5, "Congratulations to [" . quest::getguildnamebyid($guild_id) . "] for being the first guild to defeat $display!");
 }
 
+# ---------------------------------------------------------------------------
+# Memory hail mob (npc_types 26000, "A Little Bird" as of v509).
+#
+# The mob is quest-spawned on a raid boss corpse (lua_modules/nms_memory.lua and
+# plugin::handle_death below) and is now called the same thing as the zone
+# herald fleet, so its behavior cannot live in a name-keyed script: NPC scripts
+# resolve zone-dir-before-global and id-before-name (GetQIByNPCQuest in
+# zone/quest_parser_collection.cpp), so bazaar/A_Little_Bird.pl (the newbie
+# greeter) or potimea/A_Little_Bird.pl (the herald) would otherwise capture the
+# memory mob. The three subs stay here, and the id-keyed shims
+# (global/26000.pl, bazaar/26000.pl, potimea/26000.pl) delegate to them.
+# ---------------------------------------------------------------------------
+
+# EVENT_SPAWN: arm the 20 minute despawn, queue the first-guild congrats, lock
+# the expedition, and settle the mob on the ground at the corpse.
+sub MemorySpawn {
+    my ($npc) = @_;
+    return if !$npc;
+
+    quest::settimer(1, 1200);
+    quest::settimer(2, 3); # deferred first-guild congrats; spawner sets entity vars after spawn
+    quest::emote("rises from the corpse and stares around, as if waiting...");
+
+    my $expedition = quest::get_expedition();
+    if ($expedition && plugin::IsNMS()) {
+        $expedition->SetLocked(1);
+    }
+
+    $npc->MoveTo($npc->GetX(), $npc->GetY(), $npc->FindGroundZ($npc->GetX(), $npc->GetY()));
+}
+
+# EVENT_SAY: the flag write. Stage/flag names come from the spawner's entity
+# variables so one npc type serves every capstone.
+sub MemoryHail {
+    my ($client, $npc, $text) = @_;
+    return if !$client || !$npc;
+    return if !defined $text || $text !~ /hail/i;
+
+    my $flag_stage = $npc->GetEntityVariable("Stage-Name");
+    my $flag_name  = $npc->GetEntityVariable("Flag-Name");
+
+    return if !defined $flag_name || $flag_name eq '';
+
+    $flag_name = 'emperor ssraeshza' if $flag_name eq 'emperorssraeshza';
+
+    quest::debug("flag_stage: $flag_stage, flag_name: $flag_name");
+
+    if (plugin::IsSeasonal($client) || plugin::MultiClassingEnabled()) {
+        my $zoneid          = plugin::val('$zoneid');
+        my $instanceid      = plugin::val('$instanceid');
+        my $instanceversion = plugin::val('$instanceversion');
+
+        if (!plugin::ValidProgInstance($zoneid, $instanceid, $instanceversion)) {
+            plugin::YellowText("You may only advance your progression within an instance.");
+            return;
+        }
+    }
+
+    plugin::SetSubflag($client, $flag_stage, $flag_name);
+
+    # Optional second flag pair (e.g. Tunat`Muram opens both OoW and DoD on one hail)
+    my $flag_stage_2 = $npc->GetEntityVariable("Stage-Name-2");
+    my $flag_name_2  = $npc->GetEntityVariable("Flag-Name-2");
+    if (defined $flag_stage_2 && defined $flag_name_2 && $flag_stage_2 ne '' && $flag_name_2 ne '') {
+        plugin::SetSubflag($client, $flag_stage_2, $flag_name_2);
+    }
+
+    if (lc($flag_name) eq 'lord nagafen' && $client->IsTaskActivityActive(4, 5)) {
+        $client->UpdateTaskActivity(4, 5, 1);
+    }
+
+    if (lc($flag_name) eq 'lady vox' && $client->IsTaskActivityActive(4, 6)) {
+        $client->UpdateTaskActivity(4, 6, 1);
+    }
+}
+
+# EVENT_TIMER: timer 2 announces the first-guild kill, any other timer is the
+# 20 minute despawn.
+sub MemoryTimer {
+    my ($npc, $timer) = @_;
+    return if !$npc;
+
+    if ($timer == 2) {
+        quest::stoptimer(2);
+        plugin::MemoryCongrats($npc);
+        return;
+    }
+
+    quest::emote("vanishes.");
+    quest::depop();
+}
+
 # Mirrors the server's CleanMobName(): "_" -> space, then drop everything that is not a letter,
 # a backtick or a space (trailing spawn digits, "#", etc.). Feed it GetOrigName() so a mob that was
 # renamed after spawning (a Fabled promotion) still resolves to its normal name.
@@ -1352,4 +1444,253 @@ sub SetProgressFlag {
         # Set the regular progress flag
         quest::set_data($client->AccountID() . "-progress-flag-$stage", $flag_value);
     }
+}
+
+# Case-insensitive stage-name lookup over @STAGES
+sub ResolveStageName {
+    my $wanted = lc(shift // '');
+
+    foreach my $stage (@STAGES) {
+        return $stage if lc($stage) eq $wanted;
+    }
+
+    return undef;
+}
+
+# GM support tool: view, force-complete or clear a single stage of account progression.
+# Adapted from upstream NMS-Release PR #12 to our stage-name model. It grants no waypoints
+# or keys itself: CommonCharacterUpdate picks stage flags up for waypoints, and key rewards
+# stay hand-granted per our progression policy (no 22198 auto-grants).
+sub ProgressionCommand {
+    my ($client, $args) = @_;
+    $args //= '';
+    $args =~ s/^\s+//;
+    $args =~ s/\s+$//;
+
+    # Acts on the targeted player, or the GM if no client is targeted
+    my $target = $client;
+    if ((my $tar = $client->GetTarget()) && $tar->IsClient()) {
+        $target = $tar->CastToClient();
+    }
+
+    my ($action, $stage_arg) = $args =~ /^(\S*)\s*(.*)$/;
+    $action = lc($action // '');
+
+    if ($action eq 'set' || $action eq 'clear') {
+        my $stage = ResolveStageName($stage_arg);
+        unless ($stage) {
+            $client->Message(13, "Unknown stage '$stage_arg'. Stages: " . join(', ', @STAGES));
+            return;
+        }
+
+        if ($action eq 'set') {
+            unless (exists $STAGE_PREREQUISITES{$stage} && @{$STAGE_PREREQUISITES{$stage}}) {
+                $client->Message(13, "Stage $stage has no objectives to complete.");
+                return;
+            }
+
+            # Complete every prerequisite objective, keeping any extra flags already present
+            my %flags = plugin::DeserializeHash(GetProgressFlag($target, $stage) // '');
+            foreach my $objective (@{$STAGE_PREREQUISITES{$stage}}) {
+                $flags{$objective} = 1;
+            }
+            SetProgressFlag($target, $stage, plugin::SerializeHash(%flags));
+
+            $client->Message(15, "Progression: $stage set complete for " . $target->GetCleanName() . ".");
+            plugin::CommonCharacterUpdate($target);
+        } else {
+            SetProgressFlag($target, $stage, '');
+            $client->Message(15, "Progression: $stage cleared for " . $target->GetCleanName() . ".");
+        }
+
+        if ($target != $client) {
+            $target->Message(15, "Your $stage progression was " . ($action eq 'set' ? 'completed' : 'cleared') . " by a GM.");
+        }
+        return;
+    }
+
+    if ($action ne '' && $action ne 'list') {
+        $client->Message(13, "Usage: #progression [list|set <stage>|clear <stage>]");
+        return;
+    }
+
+    # No args or list: show every stage with saylinks for set/clear
+    $client->Message(15, "Progression of " . $target->GetCleanName() . " (target or yourself):");
+    foreach my $stage (@STAGES) {
+        my $done = is_stage_complete_2($target, $stage) ? "X" : " ";
+        $client->Message(15, "[$done] $stage  "
+            . quest::saylink("#progression set $stage", 1, "[set]")
+            . " " . quest::saylink("#progression clear $stage", 1, "[clear]"));
+    }
+}
+
+# ---------------------------------------------------------------------------
+# The Forsaken's Feather catch-up grant (Xebuxoruk -> A_Little_Bird).
+#
+# One-shot "caught up on flagging" for a hand-in token (item 9921016,
+# migration v406): completes every objective of the stages Classic through
+# Plane of Time PLUS the elemental-god catch-up stages (GoD = Saryrn; DoN
+# and LDoN = the five elemental gods, the same objectives as the PoP
+# elementals), the full pop.flags.* web at its exact required values, the
+# PoP zone flags through potimea/potimeb, and the physical zone keys
+# Classic -> PoTime.
+#
+# Deliberately out of scope: OoW and later stages, the deeper GoD gate
+# buckets (god.flags.sewers/.kt/.qvic/.txevu) and the GoD key items -- the
+# player continues Gates of Discord progression from here. Unlike the GM
+# tool above, this grant DOES hand out keys -- owner decision 2026-11-14.
+#
+# Gap-filling by design, so it is safe for characters with existing
+# progress:
+#   - SetSubflag is only called for objectives that are not set yet (its
+#     stage-completion side effects -- titles, waypoints, level cap,
+#     race/class locks, SoV keyring -- fire on real change only, and
+#     skipping already-set objectives keeps the message flood honest);
+#   - pop.flags.* buckets are overwritten with their canonical values,
+#     never downgraded (door checks are exact-equality against these);
+#   - SetZoneFlag re-sets harmlessly;
+#   - KeyRingAdd is duplicate-safe (zone/client.cpp checks KeyRingCheck
+#     first); inventory copies of key items are left alone.
+# Nothing is ever removed.
+#
+# Scoping: stage flags and pop.flags.* are per-ACCOUNT (the server's
+# existing <accountid>-progress-flag-<stage> model); zone flags and the
+# keyring are per-CHARACTER -- alts inherit the flags but need their own
+# hand-in for keys and zone flags.
+#
+# The key list includes the Scepter of Shadows (22198) BY OWNER DECISION:
+# it re-opens the auto-grant that v314 closed -- the VT quest chain still
+# works, it just stops being the only source. The rest of the key list is
+# the doors.keyitem enumeration (2026-11-14) filtered to classic -> PoTime
+# zones, plus the script-checked Howling Stone key (17274: charasis
+# CLICKDOOR checks KeyRingCheck first).
+#
+# Call modes:
+#   GrantProgressionThroughPoTime($client)     -- grant; returns 1 if
+#                                                 anything was granted, 0
+#                                                 if the caller already
+#                                                 has all of it.
+#   GrantProgressionThroughPoTime($client, 1)  -- dry run: grants nothing,
+#                                                 reports whether a real
+#                                                 grant would change
+#                                                 anything (the hand-in
+#                                                 NPC refuses and returns
+#                                                 the item on 0).
+# ---------------------------------------------------------------------------
+
+my @GRANT_STAGES = qw(RoK SoV SoL PoP GoD DoN LDoN);
+
+# pop.flags.* -> exact required value. Source of truth: potranquility/
+# player.lua door_requirements (askr = 4; behemoth, codecay, saryrn = 2;
+# everything else 1) -- same keys and values as the Librarian's lists.
+my %POP_FLAG_GRANT = (
+    hedge      => 1,  construct   => 1,  terris     => 1,  poxbourne => 1,
+    adler      => 1,  grummus     => 1,  elder      => 1,
+    codecay    => 2,  bertox      => 1,
+    mavuin     => 1,  tribunal    => 1,  valor      => 1,
+    xanamech   => 1,
+    behemoth   => 2,
+    shadyglade => 1,  newleaf     => 1,  saryrn     => 2,
+    askr       => 4,  agnarr      => 1,  karana     => 1,  aerin     => 1,
+    faye       => 1,  trell       => 1,  garn       => 1,  marr      => 1,
+    tallon     => 1,  vallon      => 1,  rallos     => 1,  librarian => 1,
+    arlyxir    => 1,  dresolik    => 1,  jiva       => 1,  rizlona   => 1,
+    xuzl       => 1,  solusek     => 1,  fennin     => 1,  xegony    => 1,
+    coirnav    => 1,  arbitor     => 1,  rathe      => 1,
+    maelin     => 1,
+);
+
+# Zone flags for the potranquility portal destinations plus potimea (219)
+# and potimeb (223) -- zoneidnumber values verified 2026-11-14.
+my @GRANT_ZONE_FLAGS = (
+    200,             # codecay
+    207,             # potorment
+    208, 210,        # povalor, postorms
+    209, 211, 212,   # bothunder, hohonora, solrotower
+    213, 214, 217,   # powar, potactics, pofire
+    215, 216, 218,   # poair, powater, poeartha
+    222,             # poearthb
+    219, 223,        # potimea, potimeb
+);
+
+# Physical zone keys Classic -> PoTime: doors.keyitem enumeration
+# (2026-11-14) filtered to atlas stages RoK/SoV/SoL/PoP plus classic zones,
+# plus the script-checked Howling Stone key. GoD and later keys (ikkinz,
+# tipt, txevu, mechanotus, dragonscale, westkorlach) are deliberately
+# excluded.
+my @GRANT_KEYS = (
+    # Classic
+    20361, 20362, 20363,                                # Befallen
+    12267,                                              # Highkeep
+    20441, 20442, 20443, 20444, 20445,                  # Najena
+    20029,                                              # Qeynos
+    20911, 20912, 20913, 20914, 20915, 20916,           # Plane of Sky
+    20917, 20918, 20919,
+    # Kunark
+    12708, 12710, 12711, 12712, 12713,                  # Droga
+    12961, 20886,                                       # City of Mist
+    17274,                                              # Key of Charasis (Howling Stone)
+    20511, 20512, 20513, 20514, 20515, 20516,           # Charasis wings
+    20883,                                              # Trakanon Idol (Sebilis)
+    6378, 6379, 6380,                                   # Paineel / The Hole
+    # Velious
+    20033, 20034, 20035, 20036, 20037, 20038, 20039,    # Frozenshadow / CC
+    27265,                                              # Sleeper's Key
+    27650,                                              # Grieg's Key
+    28060,                                              # Jaled Dar's Tomb Key
+    28602,                                              # Shrine Key (Skyshrine)
+    20884,                                              # Key of Veeshan
+    # Luclin
+    19710, 19711, 19719,                                # SSRA
+    52007,                                              # Shar Vahl Cell Key
+    8010,                                               # Vex Thal Palace Key
+    22198,                                              # Scepter of Shadows (owner call)
+    18392,                                              # Teleportation Crystal
+    # Planes of Power
+    25596,                                              # Crystalline Globe (povalor)
+    22954,                                              # Screaming Sphere (potorment)
+    28636,                                              # Gem-Etched Key (poeartha)
+    28638,                                              # Wind Etched Key (poair)
+    28999,                                              # Gryme's Crypt Key (podisease)
+);
+
+sub GrantProgressionThroughPoTime {
+    my ($client, $dry_run) = @_;
+    $dry_run //= 0;
+    my $changed = 0;
+
+    # 1) Stage objectives -- gap-filling only.
+    foreach my $stage (@GRANT_STAGES) {
+        next unless exists $STAGE_PREREQUISITES{$stage};
+        foreach my $objective (@{$STAGE_PREREQUISITES{$stage}}) {
+            next if GetSubflag($client, $stage, $objective);
+            $changed = 1;
+            SetSubflag($client, $stage, $objective, 1) unless $dry_run;
+        }
+    }
+
+    # 2) The PoP flag web, at exact required values (never downgraded).
+    foreach my $key (sort keys %POP_FLAG_GRANT) {
+        my $required = $POP_FLAG_GRANT{$key};
+        my $current  = $client->GetAccountBucket("pop.flags.$key");
+        next if (($current // '') + 0) >= $required;
+        $changed = 1;
+        $client->SetAccountBucket("pop.flags.$key", $required) unless $dry_run;
+    }
+
+    # 3) Zone flags (per character).
+    foreach my $zone_id (@GRANT_ZONE_FLAGS) {
+        next if $client->HasZoneFlag($zone_id);
+        $changed = 1;
+        $client->SetZoneFlag($zone_id) unless $dry_run;
+    }
+
+    # 4) Keys (per character; KeyRingAdd is duplicate-safe anyway).
+    foreach my $key_item (@GRANT_KEYS) {
+        next if $client->KeyRingCheck($key_item);
+        $changed = 1;
+        $client->KeyRingAdd($key_item) unless $dry_run;
+    }
+
+    return $changed;
 }

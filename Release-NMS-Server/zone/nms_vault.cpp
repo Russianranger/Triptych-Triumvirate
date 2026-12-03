@@ -13,11 +13,16 @@
 #include "../common/spdat.h"
 #include "client.h"
 #include "entity.h"
+#include "groups.h"
 #include "npc.h"
+#include "nms_window.h"
 #include "zonedb.h"
+#include "zone.h"
 #include "string_ids.h"
 
 #include <fmt/format.h>
+#include <algorithm>
+#include <ctime>
 #include <unordered_map>
 #include <vector>
 
@@ -43,9 +48,24 @@ namespace {
 		uint32 ranged = 0;
 		uint32 ranged_aug[6] = {0, 0, 0, 0, 0, 0};
 		LockerModItem mods[4];
+		std::vector<uint32> clicky_items;
+		time_t next_clicky_check = 0;
+		// BattleClicky page items, in slot order. Kept apart from clicky_items so the
+		// peaceful sweep never buffs a hostile clicky.
+		std::vector<uint32> battle_items;
 	};
 
 	std::unordered_map<uint32, LockerCache> locker_cache;
+
+	// BattleClicky latch, deliberately NOT part of LockerCache: NmsVaultRefreshCache
+	// rebuilds that struct from scratch on every vault mutation, which would reset the
+	// one-shot-per-target latch whenever the player deposited or withdrew anything.
+	struct BattleClickyState {
+		uint32 latch = 0;    // target the volley already fired at
+		uint32 pending = 0;  // target queued by this zone-loop iteration
+	};
+
+	std::unordered_map<uint32, BattleClickyState> battle_clicky_state;
 
 	// Where the player stood when they opened the vault bank. The vault bank exists so a
 	// player does not need a banker NPC nearby (feature F6) - it was never meant to let them
@@ -215,12 +235,16 @@ namespace {
 			if (!out.empty()) {
 				out.append("~");
 			}
+			// "item:qty:icon:bag slot:name", the bag slot 0-based (the dinput8's FUN_1019bed0, per hailstone-nms
+			// nms_vault.h); the old "item:name:charges:icon" left every vaulted bag looking empty. The dll's
+			// parser is dual-format (4 vs 5 fields), so clients on the previous build keep rendering until they update.
 			out.append(fmt::format(
-				"{}:{}:{}:{}",
+				"{}:{}:{}:{}:{}",
 				row.item_id,
-				SanitizeField(item->Name),
 				row.charges,
-				item->Icon
+				item->Icon,
+				row.bag_slot - 1,
+				SanitizeField(item->Name)
 			));
 		}
 		return out;
@@ -266,6 +290,459 @@ namespace {
 			return false;
 		}
 		return true;
+	}
+
+	// ---- BattleClicky: hostile clickies fired on engage (page 10) ----
+
+	// The page takes detrimental clickies delivered either to the one chosen target or to
+	// an area. Single-target spells go through SpellOnTarget; area spells go through
+	// SpellFinished so the cast pipeline spreads them (SpellOnTarget would silently land
+	// an AE on a single mob). Self, group, ground-ring and direction spells are refused:
+	// a self spell would land on the wrong entity, and a ring/beam needs a client-chosen
+	// origin that an automatic cast does not have.
+	bool IsBattleClickySingleTargetSpell(uint16 spell_id)
+	{
+		switch (spells[spell_id].target_type) {
+			case ST_Target:
+			case ST_TargetOptional:
+			case ST_Tap:
+			case ST_Animal:
+			case ST_Undead:
+			case ST_Summoned:
+			case ST_Plant:
+			case ST_Giant:
+			case ST_Dragon:
+			case ST_Muramite:
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	// ST_AETargetHateList with range 0 is delivered as a hate-list cast, which does
+	// nothing for a client caster, so the page refuses that variant.
+	bool IsBattleClickyAreaSpell(uint16 spell_id)
+	{
+		switch (spells[spell_id].target_type) {
+			case ST_AEBard:
+			case ST_AECaster:
+			case ST_AEClientV1:
+			case ST_AETarget:
+			case ST_TargetAETap:
+			case ST_UndeadAE:
+			case ST_SummonedAE:
+			case ST_TargetAENoPlayersPets:
+			case ST_AreaClientOnly:
+			case ST_AreaNPCOnly:
+				return true;
+			case ST_AETargetHateList:
+				return spells[spell_id].range > 0;
+			default:
+				return false;
+		}
+	}
+
+	// True when DetermineSpellTargets will centre the AE on the caster instead of on the
+	// target: PB AE and songs, plus the client-only/NPC-only areas that fall back to the
+	// caster when they carry no range.
+	bool IsBattleClickyCasterCenteredSpell(uint16 spell_id)
+	{
+		switch (spells[spell_id].target_type) {
+			case ST_AEBard:
+			case ST_AECaster:
+			case ST_AEClientV1:
+				return true;
+			case ST_AreaClientOnly:
+			case ST_AreaNPCOnly:
+				return spells[spell_id].range <= 0;
+			default:
+				return false;
+		}
+	}
+
+	bool IsBattleClickySpell(uint16 spell_id)
+	{
+		if (!IsValidSpell(spell_id) || !IsDetrimentalSpell(spell_id)) {
+			return false;
+		}
+		return IsBattleClickySingleTargetSpell(spell_id) || IsBattleClickyAreaSpell(spell_id);
+	}
+
+	bool IsBattleClickyItem(const EQ::ItemData *item)
+	{
+		return IsVaultClicky(item)
+			&& IsBattleClickySpell(static_cast<uint16>(item->Click.Effect));
+	}
+
+	// Refuses a deposit into the BattleClicky page. Returns true when it was refused; the
+	// message is sent here so every deposit path words it the same way.
+	bool RefuseBattleClickyDeposit(Client *c, int slot, const EQ::ItemData *item)
+	{
+		if (slot < NMS_VAULT_BATTLE_BEGIN || slot > NMS_VAULT_BATTLE_END) {
+			return false;
+		}
+		if (IsBattleClickyItem(item)) {
+			return false;
+		}
+		if (!IsVaultClicky(item)) {
+			c->Message(Chat::Red, "[NMS] BattleClicky only takes clickable items.");
+		}
+		else if (!IsValidSpell(item->Click.Effect) || !IsDetrimentalSpell(static_cast<uint16>(item->Click.Effect))) {
+			c->Message(Chat::Red, "[NMS] BattleClicky only takes hostile clickies (beneficial effects are refused).");
+		}
+		else {
+			c->Message(Chat::Red, "[NMS] BattleClicky only takes hostile clickies that hit a target or an area (no self, group, ground-ring or direction effects).");
+		}
+		return true;
+	}
+
+	// The page ships as an option, so a stale vault can hold a page-10 item that no longer
+	// passes IsBattleClickyItem; the fire path re-checks it rather than trusting the slot.
+	// "Actively hitting" is read as: a live NPC that is attack-allowed and not under crowd
+	// control or running away. The one-shot latch then keeps the volley to one per target.
+	bool BattleClickyTargetUsable(Client *c, Mob *target)
+	{
+		if (!c || !target || !zone || !zone->CanDoCombat() || c->IsDead() || c->IsZoning()) {
+			return false;
+		}
+		if (!target->IsNPC() || target->HasDied() || target->IsDestroying()) {
+			return false;
+		}
+		if (!c->IsAttackAllowed(target)) {
+			return false;
+		}
+		return !target->IsMezzed() && !target->IsCharmed()
+			&& !target->IsFeared() && !target->IsFleeing();
+	}
+
+	int BattleClickyTimerId(const EQ::ItemData *item)
+	{
+		return item->RecastType != RECAST_TYPE_UNLINKED_ITEM
+			? static_cast<int>(pTimerItemStart + item->RecastType)
+			: static_cast<int>(pTimerNegativeItemReuse * item->ID);
+	}
+
+	void BattleClickyQueue(Client *c, Mob *target)
+	{
+		if (!c || !target || !RuleB(Custom, NMSVaultBattleClicky) || !NmsVaultEnabled()) {
+			return;
+		}
+		if (!BattleClickyTargetUsable(c, target)) {
+			return;
+		}
+		auto &state = battle_clicky_state[c->CharacterID()];
+		if (state.latch && state.latch == target->GetID()) {
+			return;
+		}
+		state.pending = target->GetID();
+	}
+
+	void BattleClickyDrain(Client *c)
+	{
+		auto it = battle_clicky_state.find(c->CharacterID());
+		if (it == battle_clicky_state.end() || !it->second.pending) {
+			return;
+		}
+		const uint32 target_id = it->second.pending;
+		it->second.pending = 0;
+
+		if (!RuleB(Custom, NMSVaultBattleClicky) || !NmsVaultEnabled()) {
+			return;
+		}
+
+		auto *target = entity_list.GetMobID(target_id);
+		if (!BattleClickyTargetUsable(c, target)) {
+			return;
+		}
+
+		auto cached = locker_cache.find(c->CharacterID());
+		if (cached == locker_cache.end() || cached->second.battle_items.empty()) {
+			return;
+		}
+
+		// Latch only now that the volley is really starting: a target that died to the
+		// triggering action, or a volley suppressed above, leaves the one shot unspent.
+		it->second.latch = target_id;
+
+		for (const auto item_id : cached->second.battle_items) {
+			if (target->HasDied() || target->IsDestroying()) {
+				break;
+			}
+			const auto *item = database.GetItem(item_id);
+			if (!item || !IsBattleClickyItem(item) || !CanUseVaultClicky(c, item)) {
+				continue;
+			}
+			const auto spell_id = static_cast<uint16>(item->Click.Effect);
+
+			// The same item-recast timer an inventory click would set (linked RecastType
+			// groups share it). Checked per item, in slot order, so two clickies in one
+			// linked group fire once and the second is skipped, as on a real click.
+			if (!c->GetPTimers().Expired(&database, BattleClickyTimerId(item), false)) {
+				continue;
+			}
+
+			// SpellOnTarget does no range, facing or line-of-sight check of its own, and
+			// SpellFinished emits a red "out of range" line on every failed cast, so the
+			// guards live here. A caster-centred AE only needs the mob inside its blast;
+			// a target-centred one needs the centre inside the spell's range.
+			const bool area = IsBattleClickyAreaSpell(spell_id);
+			if (IsBattleClickyCasterCenteredSpell(spell_id)) {
+				if (c->CalculateDistance(target) > c->GetAOERange(spell_id)) {
+					continue;
+				}
+			}
+			else {
+				const float range =
+					static_cast<float>(spells[spell_id].range) + c->GetRangeDistTargetSizeMod(target);
+				if (c->CalculateDistance(target) > c->GetActSpellRange(spell_id, range)) {
+					continue;
+				}
+				if (!c->CheckLosFN(target)) {
+					continue;
+				}
+			}
+
+			// Area spells have to go through the cast pipeline to spread. Every form uses
+			// SpellFinished (which also handles rain beacons) except the caster-centred
+			// variants whose pre-dispatch target check rejects the null target that
+			// DetermineSpellTargets leaves behind - ST_AEBard and the range-less
+			// client/NPC-only areas. Those are spread directly instead of never firing.
+			// No path spends mana or starts a spell/item recast, so the item timer below
+			// stays the only cooldown.
+			if (!area) {
+				c->SpellOnTarget(spell_id, target);
+			}
+			else if (IsBattleClickyCasterCenteredSpell(spell_id)
+				&& spells[spell_id].target_type != ST_AECaster
+				&& spells[spell_id].target_type != ST_AEClientV1) {
+				entity_list.AESpell(c, c, spell_id, false, 0);
+			}
+			else {
+				c->SpellFinished(spell_id, target);
+			}
+			if (item->RecastDelay > 0) {
+				c->SetItemCooldown(item->ID, false, item->RecastDelay);
+			}
+		}
+	}
+
+	// A vault click is a real item click: a beneficial group-target spell (a song, a group
+	// buff, a group heal) has to land on the whole group, the same spread the cast pipeline
+	// gives an item cast. The three group target types are named instead of using
+	// IsGroupSpell() because that predicate also covers ST_AEBard, which the pipeline
+	// delivers as an area effect rather than as a group buff.
+	bool IsGroupVaultClicky(uint16 spell_id)
+	{
+		if (!IsValidSpell(spell_id) || !IsBeneficialSpell(spell_id)) {
+			return false;
+		}
+		const auto target_type = spells[spell_id].target_type;
+		return target_type == ST_Group
+			|| target_type == ST_GroupTeleport
+			|| target_type == ST_GroupNoPets;
+	}
+
+	// Songs are not set-and-forget buffs: a bard re-sings them every pulse, so a parked song
+	// clicky has to keep a real (short) song duration and be fired again, not be frozen into
+	// a permanent effect that never counts down.
+	bool IsPulsingVaultClicky(uint16 spell_id)
+	{
+		return IsBuffSpell(spell_id)
+			&& IsBeneficialSpell(spell_id)
+			&& !IsDisciplineBuff(spell_id)
+			&& !IsInvisibleSpell(spell_id)
+			&& !IsEffectInSpell(spell_id, SE_DivineAura)
+			&& IsBardSong(spell_id)
+			&& IsPulsingBardSong(spell_id);
+	}
+
+	bool FindVaultClickyBuff(Mob *m, uint16 spell_id, int *tics_out)
+	{
+		if (!m) {
+			return false;
+		}
+		auto *buffs = m->GetBuffs();
+		const int buff_count = m->GetMaxTotalSlots();
+		for (int slot = 0; slot < buff_count; ++slot) {
+			if (buffs[slot].spellid != spell_id) {
+				continue;
+			}
+			if (tics_out) {
+				*tics_out = buffs[slot].ticsremaining;
+			}
+			return true;
+		}
+		return false;
+	}
+
+	// Beneficial buffs stay up for as long as the item is in the vault. Everything else keeps
+	// the old one-shot on zone-in: an instant spell has no buff to hold, and re-applying
+	// invisibility or Divine Aura every minute would interrupt the player. Songs are excluded
+	// because they pulse (IsPulsingVaultClicky) instead of being held forever.
+	bool IsPermanentVaultClicky(uint16 spell_id)
+	{
+		return IsBuffSpell(spell_id)
+			&& IsBeneficialSpell(spell_id)
+			&& !IsDisciplineBuff(spell_id)
+			&& !IsInvisibleSpell(spell_id)
+			&& !IsEffectInSpell(spell_id, SE_DivineAura)
+			&& !IsPulsingVaultClicky(spell_id);
+	}
+
+	void KeepVaultClickyBuff(Client *c, uint16 spell_id)
+	{
+		auto *buffs = c->GetBuffs();
+		const int buff_count = c->GetMaxTotalSlots();
+		for (int slot = 0; slot < buff_count; ++slot) {
+			if (buffs[slot].spellid != spell_id) {
+				continue;
+			}
+			if (buffs[slot].ticsremaining != PERMANENT_BUFF_DURATION) {
+				buffs[slot].ticsremaining = PERMANENT_BUFF_DURATION;
+				c->SendBuffDurationPacket(buffs[slot], slot);
+			}
+			return;
+		}
+		// Blocked by a stronger buff or no free slot: try again on a later check, without the
+		// "did not take hold" message AddBuff would send each time.
+		if (c->CanBuffStack(spell_id, c->GetCasterLevel(spell_id)) >= 0) {
+			c->ApplySpellBuff(spell_id, PERMANENT_BUFF_DURATION);
+		}
+	}
+
+	// Group members are not the vault owner, so their copy keeps the spell's own duration: the
+	// 60-second sweep tops it back up while the item is parked, and it lapses on its own once
+	// the item is withdrawn instead of stranding a permanent buff on someone who may have
+	// already left the group (or logged out).
+	void KeepVaultClickyOnGroup(Client *c, uint16 spell_id)
+	{
+		if (!IsGroupVaultClicky(spell_id)) {
+			return;
+		}
+		Group *group = c->GetGroup();
+		if (!group) {
+			return;
+		}
+		for (Mob *member : group->members) {
+			if (!member || member == c || FindVaultClickyBuff(member, spell_id, nullptr)) {
+				continue;
+			}
+			// Blocked by a stronger buff: retry on a later sweep, without the
+			// "did not take hold" message AddBuff would send each time.
+			if (member->CanBuffStack(spell_id, member->GetCasterLevel(spell_id)) < 0) {
+				continue;
+			}
+			member->ApplySpellBuff(spell_id);
+		}
+	}
+
+	// Deliver the click the way the item would: a beneficial group-target spell spreads to the
+	// group, everything else lands on the owner only.
+	void ApplyVaultClickyOnce(Client *c, uint16 spell_id)
+	{
+		if (IsGroupVaultClicky(spell_id)) {
+			if (Group *group = c->GetGroup()) {
+				group->CastGroupSpell(c, spell_id);
+				return;
+			}
+		}
+		c->SpellOnTarget(spell_id, c);
+	}
+
+	// Renew a running buff in place: reset its tick timer to the duration it was added with.
+	// A sung song pulse refreshes its group copy the same way - AddBuff's bard-pulse path skips
+	// the fade/re-add - so the buff icon never blinks off every six seconds.
+	bool RenewVaultClickyBuff(Mob *m, uint16 spell_id)
+	{
+		if (!m) {
+			return false;
+		}
+		auto *buffs = m->GetBuffs();
+		const int buff_count = m->GetMaxTotalSlots();
+		for (int slot = 0; slot < buff_count; ++slot) {
+			if (buffs[slot].spellid != spell_id) {
+				continue;
+			}
+			// The duration AddBuff would have given it, AA extensions included. Deliberately
+			// not ticsinitial: a song parked by the old permanent path carries -1000 there,
+			// which is 4294966296 as unsigned, and would make the pulse run for centuries.
+			const int full = std::max(
+				1,
+				static_cast<int>(m->GetActSpellDuration(spell_id, m->CalcBuffDuration(m, m, spell_id)))
+			);
+			// Still counting down normally: leave it alone (and never shorten a longer
+			// copy a real bard put on the same target).
+			if (buffs[slot].ticsremaining > 1) {
+				return true;
+			}
+			// One tick left, already expired, or the -1000 the old permanent path parked it
+			// with: put the song's real duration back.
+			buffs[slot].ticsremaining = full;
+			// expiry for a beneficial buff is driven by this timer, not by ticsremaining
+			// alone (BuffProcess only compares tics for detrimental and suppressed buffs).
+			buffs[slot].InitExpirationTimer();
+			if (m->IsClient()) {
+				m->CastToClient()->SendBuffDurationPacket(buffs[slot], slot);
+			}
+			return true;
+		}
+		return false;
+	}
+
+	// Keep a parked song pulsing: renew its real (short) song duration on the owner and on
+	// every group member who has it, and fire it once at whoever does not - a fresh deposit, a
+	// dispel, a death, or a member who joined the group after the song started. Delivery is
+	// per member rather than through Group::CastGroupSpell because this is a maintained
+	// clicky effect, not a cast: a group member moving out of song range must not turn the
+	// pulse into a re-cast every six seconds.
+	void PulseVaultClickySong(Client *c, uint16 spell_id)
+	{
+		if (!RenewVaultClickyBuff(c, spell_id)) {
+			// Not on the owner at all: fire the song once more, then top the group up below.
+			if (c->CanBuffStack(spell_id, c->GetCasterLevel(spell_id)) < 0) {
+				return;
+			}
+			c->SpellOnTarget(spell_id, c);
+			if (!RenewVaultClickyBuff(c, spell_id)) {
+				return;
+			}
+		}
+		if (!IsGroupVaultClicky(spell_id)) {
+			return;
+		}
+		Group *group = c->GetGroup();
+		if (!group) {
+			return;
+		}
+		for (Mob *member : group->members) {
+			if (!member || member == c || RenewVaultClickyBuff(member, spell_id)) {
+				continue;
+			}
+			// Blocked by a stronger song: retry on a later tick, without the
+			// "did not take hold" message AddBuff would send each time.
+			if (member->CanBuffStack(spell_id, member->GetCasterLevel(spell_id)) < 0) {
+				continue;
+			}
+			member->ApplySpellBuff(spell_id);
+		}
+	}
+
+	void ApplyVaultClicky(Client *c, const EQ::ItemData *item)
+	{
+		if (!CanUseVaultClicky(c, item)) {
+			return;
+		}
+		const auto spell_id = static_cast<uint16>(item->Click.Effect);
+		if (IsPulsingVaultClicky(spell_id)) {
+			PulseVaultClickySong(c, spell_id);
+		}
+		else if (IsPermanentVaultClicky(spell_id)) {
+			KeepVaultClickyBuff(c, spell_id);
+			KeepVaultClickyOnGroup(c, spell_id);
+		}
+		else {
+			ApplyVaultClickyOnce(c, spell_id);
+		}
 	}
 
 	void CollectClickySpells(const std::vector<NmsVaultItem> &items, int slot, std::vector<uint16> &out)
@@ -651,7 +1128,7 @@ namespace {
 	void AfterVaultMutation(Client *c, int slot, const std::vector<uint16> &fade_spells)
 	{
 		NmsVaultRefreshCache(c);
-		if (slot >= NMS_VAULT_PROC_PRIMARY && slot <= NMS_VAULT_SLOT_MAX) {
+		if (slot >= NMS_VAULT_PROC_PRIMARY && slot <= NMS_VAULT_MOD_END) {
 			c->CalcBonuses();
 		}
 		FadeClickySpells(c, fade_spells);
@@ -825,12 +1302,40 @@ void NmsVaultRefreshCache(Client *c)
 			cache.secondary_is_shield = item->ItemType == EQ::item::ItemTypeShield;
 		}
 	}
+	for (const auto &row : items) {
+		if (row.slot >= NMS_VAULT_CLICKY_BEGIN && row.slot <= NMS_VAULT_CLICKY_END) {
+			cache.clicky_items.push_back(row.item_id);
+		}
+		// Top-level only: a BattleClicky slot holds one clicky, never a bag, so a bag slot
+		// row in that range is stale data and must not fire.
+		if (row.bag_slot == 0
+			&& row.slot >= NMS_VAULT_BATTLE_BEGIN
+			&& row.slot <= NMS_VAULT_BATTLE_END) {
+			cache.battle_items.push_back(row.item_id);
+		}
+	}
 	locker_cache[c->CharacterID()] = cache;
 }
 
 bool NmsVaultEnabled()
 {
 	return RuleB(Custom, NautilusVault);
+}
+
+// Public wrappers over the anonymous-namespace helpers, for the Craft Hoard. See nms_vault.h.
+EQ::ItemInstance *NmsVaultTakeCursorIfPersisted(Client *c)
+{
+	return TakeCursorIfPersisted(c);
+}
+
+void NmsVaultRestoreTakenCursor(Client *c, EQ::ItemInstance *copy)
+{
+	RestoreTakenCursor(c, copy);
+}
+
+bool NmsVaultDeliverToPlayer(Client *c, EQ::ItemInstance *inst)
+{
+	return DeliverToPlayer(c, inst);
 }
 
 int NmsVaultPageForSlot(int slot)
@@ -847,7 +1352,10 @@ int NmsVaultPageForSlot(int slot)
 	if (slot <= 80) {
 		return 8;
 	}
-	return 9;
+	if (slot <= NMS_VAULT_MOD_END) {
+		return 9;
+	}
+	return 10;
 }
 
 bool NmsVaultSlotValid(int slot)
@@ -982,6 +1490,230 @@ bool NmsVaultDeleteItem(uint32 character_id, int slot, int bag_slot)
 	return results.Success() && results.RowsAffected() > 0;
 }
 
+// ---- script-window panel (live-NMS style boxes; nms_window framework) ----
+
+static int VaultWindowPageBase(int page)
+{
+	if (page >= 1 && page <= 6) {
+		return (page - 1) * 10 + 1;
+	}
+	if (page == 7) {
+		return NMS_VAULT_CLICKY_BEGIN;
+	}
+	if (page == 8) {
+		return 71;
+	}
+	if (page == 10) {
+		return NMS_VAULT_BATTLE_BEGIN;
+	}
+	return NMS_VAULT_PROC_PRIMARY;
+}
+
+static int VaultWindowPageSlots(int page)
+{
+	return page == 9 ? 7 : 10;
+}
+
+static std::string VaultWindowPageLabel(int page)
+{
+	if (page >= 1 && page <= 6) {
+		return fmt::format("Bag {}", page);
+	}
+	if (page == 7) {
+		return "Clicky 1";
+	}
+	if (page == 8) {
+		return "Clicky 2";
+	}
+	if (page == 10) {
+		return "BattleClicky";
+	}
+	return "Proc Locker";
+}
+
+// Builds (or rebuilds) the vault panel for the client's current page. Returns
+// false when the script panel is off (Custom:NMSVaultScriptPanel, default off —
+// the vault ships as the classic native list) or the client cannot render
+// script windows, so the caller falls back to the classic VAULTDATA chat lines.
+static bool NmsVaultRefreshWindowPanel(Client *c, int open_page, const std::vector<NmsVaultItem> &items)
+{
+	auto &wins = EQ::NMS::GetWindows(c);
+	if (!RuleB(Custom, NMSVaultScriptPanel) || !wins.Capable() || !RuleB(Custom, NMSWindowEnabled)) {
+		return false;
+	}
+
+	const std::string key = fmt::format("vault_{}", c->CharacterID());
+	// The live NMS vault is a wide window: ten page tabs share one row and the
+	// slot boxes stay square. At 400px the tabs wrapped to three rows and the
+	// grid read as a single dark slab, so size for the row, not for a dialog.
+	// 760 fits the longer "BattleClicky" tab in the same row as the rest.
+	const int wid = wins.Open(key, "Nautilus Vault", 760, 420, EQ::NMS::WFNoResize);
+	if (!wid) {
+		return false;
+	}
+
+	wins.SetStyle(wid, "#101018", "#3E4A6E", 4, 1);
+	wins.Clear(wid);
+
+	// bank / merchant row (default grey face; solid gold reads as a progress bar)
+	wins.AddButton(wid, "Bank", 900, "");
+	wins.AddSameLine(wid);
+	wins.AddButton(wid, "Merchant", 901, "");
+
+	// page tabs: ten in one row, selected one lit the live-NMS blue
+	for (int page = 1; page <= 10; ++page) {
+		if (page > 1) {
+			wins.AddSameLine(wid);
+		}
+		wins.AddButton(wid, VaultWindowPageLabel(page), page,
+			page == open_page ? "#5AA9E6" : "");
+	}
+
+	// hint line sits between the tabs and the boxes, as on the live server
+	int used = 0;
+	for (int i = 0; i < VaultWindowPageSlots(open_page); ++i) {
+		if (NmsVaultFind(items, VaultWindowPageBase(open_page) + i, 0)) {
+			used++;
+		}
+	}
+	const char *hint = "Put an item on your cursor and click an empty box to deposit it. Click an item to withdraw it.";
+	if (open_page == 9) {
+		hint = "Boxes 1-3 override your proc/shield. Boxes 4-7 (Foci/Skill Mod) lend skill mods, instrument mods and focus effects.";
+	} else if (open_page == 7 || open_page == 8) {
+		hint = "Clicky buffs parked in these boxes re-apply automatically on zone-in.";
+	} else if (open_page == 10) {
+		hint = "Hostile clickies only, single-target or area. They fire at a new target on your "
+			"first melee, ranged, ability or damaging-spell action against it, if the target is not "
+			"mezzed, charmed, feared or fleeing. Area clickies land on everything they reach. "
+			"Each clicky respects its own item recast.";
+	}
+	wins.AddText(wid, fmt::format("{}: {}/{} slots used. {}", VaultWindowPageLabel(open_page), used,
+		VaultWindowPageSlots(open_page), hint), "#D9A641", true);
+
+	// slot row: the live vault lays every box out in ONE row of numbered cells,
+	// not a wrapped grid, so the page reads the same shape on every tab
+	const int cols = VaultWindowPageSlots(open_page);
+	const int count = cols;
+	const int rows = 1;
+	const int base = VaultWindowPageBase(open_page);
+	const int cell = 38;   // matches the live box size at this font
+	const int gx = 8;
+	const int gy = 8;
+
+	int canvas = wins.AddCanvas(wid, gx * 2 + cols * cell + 2, gy * 2 + rows * cell + 2);
+	if (canvas >= 0) {
+		wins.BeginCanvasFrame(wid, canvas);
+
+		const uint32_t occupied_argb = 0xFF44527A;
+		const uint32_t empty_argb    = 0xFF1E2230;
+
+		// cell fills first (grid piece renders all cells), then per-box icon
+		// pieces on top
+		std::string colors;
+		for (int i = 0; i < cols * rows; ++i) {
+			const NmsVaultItem *row = NmsVaultFind(items, base + i, 0);
+			if (!colors.empty()) {
+				colors.push_back('\x1F');
+			}
+			colors += fmt::format("{},{}", i, row ? occupied_argb : empty_argb);
+		}
+		wins.AddCanvasGrid(wid, canvas, gx, gy, cols, rows, cell, cell, 100 + open_page, colors);
+
+		// box numbers in the top-left corner, as the live client draws them
+		for (int i = 0; i < cols; ++i) {
+			wins.AddCanvasPiece(wid, canvas, EQ::NMS::PieceText,
+				gx + i * cell + 3, gy + 1, 0, 0, 0xFF8E97AD, 10, 0, 0,
+				fmt::format("{}", i + 1));
+		}
+
+		for (int i = 0; i < cols * rows; ++i) {
+			const NmsVaultItem *row = NmsVaultFind(items, base + i, 0);
+			if (!row) {
+				continue;
+			}
+
+			// item icon (client art from ItemIcons\<id>.png); the short name
+			// rides along as the no-art fallback label
+			std::string label;
+			uint32 icon_id = 0;
+			if (const auto *itm = database.GetItem(row->item_id)) {
+				icon_id = itm->Icon;
+				label = itm->Name;
+				size_t space = label.find(' ');
+				if (space != std::string::npos) {
+					label.resize(space);
+				}
+				if (label.size() > 7) {
+					label.resize(7);
+				}
+			}
+			if (label.empty()) {
+				label = fmt::format("#{}", row->item_id);
+			}
+			wins.AddCanvasPiece(wid, canvas, EQ::NMS::PieceIcon,
+				gx + (i % cols) * cell + 3, gy + (i / cols) * cell + 3,
+				cell - 6, cell - 6, 0, icon_id, 0, 0, label);
+		}
+	}
+
+	wins.Send(wid);
+	return true;
+}
+
+// Window events for panels keyed "vault_*" (routed from nms_window.cpp).
+// Buttons: 1-9 page tabs, 900 Bank, 901 Merchant. Grid: action 100+page with
+// the cell index in value - occupied box withdraws, empty box deposits from
+// the cursor.
+void NmsVaultOnWindowEvent(Client *c, uint8 kind, uint16 action, uint32 value, uint32 window_id)
+{
+	if (!c || !NmsVaultEnabled()) {
+		return;
+	}
+
+	if (kind == EQ::NMS::EventButton) {
+		if (action >= 1 && action <= 10) {
+			NmsVaultHandlePage(c, action);
+			return;
+		}
+		if (action == 900) {
+			NmsVaultHandleBank(c);
+			EQ::NMS::GetWindows(c).SendLocalAction(static_cast<int>(window_id), 1);
+			return;
+		}
+		if (action == 901) {
+			NmsVaultHandleMerchant(c);
+			return;
+		}
+		return;
+	}
+
+	if (kind == EQ::NMS::EventGrid && action >= 101 && action <= 110) {
+		const int page = action - 100;
+		const int cell = static_cast<int>(value);
+		if (cell < 0 || cell >= VaultWindowPageSlots(page)) {
+			return;
+		}
+		const int slot = VaultWindowPageBase(page) + cell;
+
+		std::vector<NmsVaultItem> items;
+		if (!NmsVaultLoad(c->CharacterID(), items)) {
+			return;
+		}
+
+		if (NmsVaultFind(items, slot, 0)) {
+			NmsVaultHandleWithdraw(c, slot, 0);
+			return;
+		}
+
+		if (c->GetInv().GetItem(EQ::invslot::slotCursor)) {
+			NmsVaultHandleDeposit(c, slot);
+			return;
+		}
+
+		c->Message(Chat::White, "[NMS] Put an item on your cursor and click an empty box to deposit it.");
+	}
+}
+
 void NmsVaultSendRefresh(Client *c, int open_page)
 {
 	if (!c || !NmsVaultEnabled() || !EnsureTables()) {
@@ -990,6 +1722,13 @@ void NmsVaultSendRefresh(Client *c, int open_page)
 
 	std::vector<NmsVaultItem> items;
 	if (!NmsVaultLoad(c->CharacterID(), items)) {
+		return;
+	}
+
+	// Patched clients get the script-window panel (live-NMS style boxes) only
+	// when Custom:NMSVaultScriptPanel is on (default off); everyone else keeps
+	// the classic SIDL listbox fed by VAULTDATA lines.
+	if (NmsVaultRefreshWindowPanel(c, open_page, items)) {
 		return;
 	}
 
@@ -1039,7 +1778,7 @@ void NmsVaultHandlePage(Client *c, int page)
 	if (!c || !NmsVaultEnabled() || !EnsureTables()) {
 		return;
 	}
-	// Clamp both ends. The page set is fixed at 1-9 (NmsVaultPageForSlot), and this value is
+	// Clamp both ends. The page set is fixed at 1-10 (NmsVaultPageForSlot), and this value is
 	// player-supplied - it is formatted straight into VAULTDATA|OPEN|{} and handed to the
 	// client add-on, whose parser is not in this repo.
 	if (page < NMS_VAULT_PAGE_MIN) {
@@ -1081,6 +1820,9 @@ void NmsVaultHandleDeposit(Client *c, int slot)
 		return;
 	}
 	if (RefuseArmoryDeposit(c, cursor)) {
+		return;
+	}
+	if (RefuseBattleClickyDeposit(c, slot, cursor->GetItem())) {
 		return;
 	}
 	if (slot >= NMS_VAULT_MOD_BEGIN && cursor->IsClassBag()) {
@@ -1402,12 +2144,19 @@ void NmsVaultHandleMerchant(Client *c)
 		c->SetNmsVaultMerchant(false);
 	}
 
-	// The server's spell loremaster (the "AA spell banker"): reuse its template so the
-	// vault merchant shows the same stock and look. Fall back to the generic pick if the
-	// NPC is ever renamed or removed.
+	// Dedicated vault merchant template (v402): invisible, immune to every damage
+	// source, unhateable, untargetable, and stocked from Dorinan's merchantlist so
+	// the shop and Recover/Parcels tabs are unchanged. Fall back to the loremaster
+	// and then the generic pick if the row is ever renamed or removed (both
+	// fallbacks are the unprotected legacy behavior).
 	auto pick = content_db.QueryDatabase(
-		"SELECT id FROM npc_types WHERE name = 'Loremaster_Dorinan' AND merchant_id > 0 LIMIT 1"
+		"SELECT id FROM npc_types WHERE name = 'Vault Merchant' AND merchant_id > 0 LIMIT 1"
 	);
+	if (!pick.Success() || pick.RowCount() == 0) {
+		pick = content_db.QueryDatabase(
+			"SELECT id FROM npc_types WHERE name = 'Loremaster_Dorinan' AND merchant_id > 0 LIMIT 1"
+		);
+	}
 	if (!pick.Success() || pick.RowCount() == 0) {
 		pick = content_db.QueryDatabase(
 			"SELECT id FROM npc_types WHERE `class` = 41 AND merchant_id > 0 "
@@ -1526,20 +2275,64 @@ void NmsVaultApplyClickies(Client *c)
 			|| row.slot > NMS_VAULT_CLICKY_END) {
 			continue;
 		}
-		const auto *item = database.GetItem(row.item_id);
-		if (CanUseVaultClicky(c, item)) {
-			c->SpellOnTarget(item->Click.Effect, c);
-		}
+		ApplyVaultClicky(c, database.GetItem(row.item_id));
 		for (const auto &inner : items) {
 			if (inner.slot != row.slot || inner.bag_slot <= 0) {
 				continue;
 			}
-			const auto *bag_item = database.GetItem(inner.item_id);
-			if (CanUseVaultClicky(c, bag_item)) {
-				c->SpellOnTarget(bag_item->Click.Effect, c);
-			}
+			ApplyVaultClicky(c, database.GetItem(inner.item_id));
 		}
 	}
+}
+
+// Runs on the client's buff tic. Brings back vault clicky buffs lost to a dispel or death, and
+// picks up an item as soon as it is deposited, since depositing rebuilds the cache. Songs pulse
+// on every tic (that is what a song does); the rest only needs the 60-second sweep.
+void NmsVaultKeepClickies(Client *c)
+{
+	if (!c) {
+		return;
+	}
+	auto cached = locker_cache.find(c->CharacterID());
+	if (cached == locker_cache.end() || cached->second.clicky_items.empty()) {
+		return;
+	}
+	const time_t now = time(nullptr);
+	const bool sweep = now >= cached->second.next_clicky_check;
+	if (sweep) {
+		cached->second.next_clicky_check = now + 60;
+	}
+
+	for (const auto item_id : cached->second.clicky_items) {
+		const auto *item = database.GetItem(item_id);
+		if (!CanUseVaultClicky(c, item)) {
+			continue;
+		}
+		const auto spell_id = static_cast<uint16>(item->Click.Effect);
+		if (IsPulsingVaultClicky(spell_id)) {
+			PulseVaultClickySong(c, spell_id);
+		}
+		else if (sweep && IsPermanentVaultClicky(spell_id)) {
+			KeepVaultClickyBuff(c, spell_id);
+			KeepVaultClickyOnGroup(c, spell_id);
+		}
+	}
+}
+
+void NmsVaultBattleClickyOnAction(Client *c, Mob *target)
+{
+	if (!c || !target) {
+		return;
+	}
+	BattleClickyQueue(c, target);
+}
+
+void NmsVaultBattleClickyProcess(Client *c)
+{
+	if (!c) {
+		return;
+	}
+	BattleClickyDrain(c);
 }
 
 void NmsVaultOnZoneIn(Client *c)
@@ -1552,6 +2345,7 @@ void NmsVaultOnZoneIn(Client *c)
 	c->SetNmsVaultMerchant(false);
 	c->SetNmsVaultMerchantId(0);
 	bank_anchor.erase(c->CharacterID());
+	battle_clicky_state.erase(c->CharacterID());
 	NmsVaultRefreshCache(c);
 
 	// The locker cache is populated here, but zone-in's own CalcBonuses has already run by
@@ -1659,6 +2453,7 @@ void NmsVaultOnClientDestroy(Client *c)
 	// the previous session's locker state at CalcBonuses time.
 	DepopVaultMerchant(c);
 	locker_cache.erase(c->CharacterID());
+	battle_clicky_state.erase(c->CharacterID());
 	bank_anchor.erase(c->CharacterID());
 }
 
@@ -1807,11 +2602,13 @@ void NmsVaultApplyLockerBonuses(Client *c, StatBonuses *b)
 	safe_delete(inst);
 }
 
-// Applies ONLY an item's instrument and skill mods (plus the same from its augs) to b -
-// never stats, resists, or any other SPA. Mirrors the BardType switch and SkillModValue
-// block of AddItemBonuses (bonuses.cpp) so a mod-slot item behaves exactly like its worn
-// counterpart for those two effects and nothing else.
-static void NmsVaultApplyFilteredItemMods(const EQ::ItemInstance *inst, StatBonuses *b, bool is_augment = false)
+// Applies ONLY an item's instrument mods, skill mods, and focus effect (plus the same
+// from its augs) to b - never stats, resists, or any other SPA. Mirrors the BardType
+// switch, SkillModValue, and Focus blocks of AddItemBonuses (bonuses.cpp) so a mod-slot
+// item behaves exactly like its worn counterpart for those three effects and nothing
+// else. The focus block sets FocusEffects[type], which is what lets the parked item's
+// focus compete best-wins in GetFocusEffect's locker list (spell_effects.cpp).
+static void NmsVaultApplyFilteredItemMods(Client *c, const EQ::ItemInstance *inst, StatBonuses *b, bool is_augment = false)
 {
 	if (!inst || !inst->IsClassCommon()) {
 		return;
@@ -1885,11 +2682,19 @@ static void NmsVaultApplyFilteredItemMods(const EQ::ItemInstance *inst, StatBonu
 		}
 	}
 
+	// Same focus treatment AddItemBonuses gives worn items: apply the focus spell so
+	// FocusEffects[type] is set and GetFocusEffect's gate opens. The value itself is
+	// not summed here - GetFocusEffect evaluates every candidate (worn and locker)
+	// best-wins through CalcFocusEffect, so nothing double counts.
+	if (c && item->Focus.Effect > 0 && item->Focus.Type == EQ::item::ItemEffectFocus) {
+		c->ApplySpellsBonuses(item->Focus.Effect, item->Focus.Level, b, 0);
+	}
+
 	if (!is_augment) {
 		for (int r = EQ::invaug::SOCKET_BEGIN; r <= EQ::invaug::SOCKET_END; ++r) {
 			const auto *aug_i = inst->GetAugment(r);
 			if (aug_i) {
-				NmsVaultApplyFilteredItemMods(aug_i, b, true);
+				NmsVaultApplyFilteredItemMods(c, aug_i, b, true);
 			}
 		}
 	}
@@ -1934,7 +2739,7 @@ void NmsVaultApplyModBonuses(Client *c, StatBonuses *b)
 			continue;
 		}
 
-		NmsVaultApplyFilteredItemMods(inst, b);
+		NmsVaultApplyFilteredItemMods(c, inst, b);
 		safe_delete(inst);
 	}
 }
@@ -1959,7 +2764,26 @@ int NmsVaultLockerFocusList(Client *c, const EQ::ItemData **out, int max)
 			continue;
 		}
 		const auto *item = database.GetItem(mod.item_id);
-		if (item && item->Focus.Type == EQ::item::ItemEffectFocus && item->Focus.Effect > 0 && IsValidSpell(item->Focus.Effect)) {
+		if (!item) {
+			continue;
+		}
+
+		// Same gate as NmsVaultApplyModBonuses: a parked item lends nothing to a
+		// character who could not wear it. Required level includes its augments,
+		// matching GetItemRequiredLevel(true) on the bonus path.
+		int required_level = item->ReqLevel;
+		for (int j = 0; j < 6; ++j) {
+			const auto *req = mod.aug[j] ? database.GetItem(mod.aug[j]) : nullptr;
+			if (req && req->ReqLevel > required_level) {
+				required_level = req->ReqLevel;
+			}
+		}
+		if (!item->IsEquipable(c->GetBaseRace(), static_cast<uint16>(c->GetClassesBits()))
+			|| c->GetLevel() < required_level) {
+			continue;
+		}
+
+		if (item->Focus.Type == EQ::item::ItemEffectFocus && item->Focus.Effect > 0 && IsValidSpell(item->Focus.Effect)) {
 			out[count++] = item;
 		}
 		for (int j = 0; j < 6 && count < max; ++j) {

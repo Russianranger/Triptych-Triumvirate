@@ -10,6 +10,7 @@ class Lua_Group;
 class Lua_Raid;
 class Lua_Inventory;
 class Lua_Packet;
+class Lua_Corpse;
 
 namespace luabind {
 	struct scope;
@@ -412,7 +413,26 @@ public:
 		uint32 value
 	);
 	bool CompleteSharedTaskAchievement(uint32 achievement_id);
+	std::string GetVergalidMissionUUID(uint32 task);
+	std::string GetVergalidEventLockout(const std::string& event);
+	bool AddVergalidEventLockout(const std::string& event);
+	bool HasVergalidEventLoot(const std::string& event);
+	bool ReceiveVergalidDoomingExile(Lua_Mob caster);
+	bool HasAshengateFaction(uint32 version, bool kindly);
+	bool HasAshengateVergalidMark();
+	bool ReconcileAshengateGive();
+	bool CommitAshengateSabotage();
+	bool ConsumeAshengateMark(int slot);
+	bool AshengateQualified(uint32 version);
 	std::string GetSharedTaskIdentity();
+	uint16 GetSharedTaskInstanceID(uint32 task_id, uint32 zone_id, uint32 zone_version);
+	bool IsSpiritShrouded();
+	uint32 GetFallShroudSelectedTemplate(std::string occurrence);
+	bool ApplyFallEscrow(std::string occurrence, uint32 template_id);
+	bool HasFallOfIllsalinProfile(std::string occurrence, uint32 instance);
+	bool EnterFallOfIllsalin(Lua_NPC npc);
+	bool RegisterFallOfIllsalinCommanderCorpse(std::string occurrence, uint32 instance, Lua_Corpse corpse);
+	bool ExitFallOfIllsalin(std::string occurrence, uint32 instance, Lua_NPC npc);
 	uint32 GetZoneInstanceVersion();
 	int GetTaskActivityDoneCount(int task_id, int activity_id);
 	void LockSharedTask(bool lock);
@@ -431,7 +451,12 @@ public:
 	uint32 GetMoney(uint8 type, uint8 subtype);
 	void OpenLFGuildWindow();
 	void OpenShroudWindow(Lua_Mob npc);
+	void OpenShroudWindowFor(Lua_Mob npc, luabind::object ids);
 	void ApplyShroud(uint32 shroud_id);
+	// Spirit-shroud twins: the mission controllers use these once the native
+	// engine is on, so a script never has to know which table backs the form.
+	void ApplySpiritShroud(uint32 template_id);
+	void RemoveSpiritShroud();
 	void RemoveShroud();
 	void RemoveShroudSilent();
 	void NotifyNewTitlesAvailable();
@@ -541,6 +566,10 @@ public:
 	std::string GetBucketRemaining(std::string bucket_name);
 	void SetBucket(std::string bucket_name, std::string bucket_value);
 	void SetBucket(std::string bucket_name, std::string bucket_value, std::string expiration);
+	// NMS marriage (zone/nms_marriage.cpp): the ceremony NPC marries the two
+	// players it sees; IsMarried reads the character data bucket.
+	bool MarryTo(Lua_Client other);
+	bool IsMarried();
 	void GrantAllAAPoints();
 	void GrantAllAAPoints(uint8 unlock_level);
 	void GrantAllAAPoints(uint8 unlock_level, bool skip_grant_only);
@@ -685,6 +714,33 @@ public:
 	void SendWaypointList();
 	bool UnlockWaypoint(std::string waypoint_shortname);
 	bool IsWaypointUnlocked(std::string waypoint_shortname);
+
+	// NMS script windows (arcade); engine in nms_window.h. See
+	// Release-NMS-Quests/lua_modules/arcade.lua for the friendly wrapper.
+	int NMSWindowOpen(std::string key, std::string title, int w, int h, int flags);
+	bool NMSWindowClose(int window_id);
+	bool NMSWindowClear(int window_id);
+	bool NMSWindowIsOpen(int window_id);
+	bool NMSWindowIsSupported();
+	bool NMSWindowSend(int window_id);
+	int NMSWindowAddHeader(int window_id, std::string text, std::string color);
+	int NMSWindowAddText(int window_id, std::string text, std::string color, bool wrap);
+	int NMSWindowAddSeparator(int window_id);
+	int NMSWindowAddSameLine(int window_id);
+	int NMSWindowAddButton(int window_id, std::string label, int action, std::string color);
+	bool NMSWindowSetButton(int window_id, int widget, std::string label, std::string color, bool disabled);
+	int NMSWindowAddTablePacked(int window_id, int cols, std::string packed_cells);
+	int NMSWindowAddProgress(int window_id, double fraction, std::string color, std::string overlay);
+	bool NMSWindowSetProgress(int window_id, int widget, double fraction, std::string overlay);
+	int NMSWindowAddInput(int window_id, int action, int maxlen, std::string text);
+	bool NMSWindowSetText(int window_id, int widget, std::string text);
+	int NMSWindowAddIcon(int window_id, int icon_id, int size);
+	int NMSWindowAddItemLink(int window_id, int item_id);
+	bool NMSWindowSetStyle(int window_id, std::string bg, std::string border, int rounding, int border_px);
+	int NMSWindowAddCanvas(int window_id, int cw, int ch);
+	bool NMSWindowCanvasBegin(int window_id, int widget);
+	bool NMSWindowCanvasPiece(int window_id, int widget, std::string spec);
+	bool NMSWindowCanvasGrid(int window_id, int widget, std::string spec, std::string packed_colors);
 	bool CheckWaypointGroupFeature();
 	void EnableWaypointGroupFeature();
 

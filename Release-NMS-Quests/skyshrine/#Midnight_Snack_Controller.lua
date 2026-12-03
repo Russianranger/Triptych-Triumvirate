@@ -29,7 +29,7 @@
 -- empty but for this controller and the runtime cast.
 
 local SNACK_VERSION  = 41
-local SNACK_SHROUD   = 504
+local SNACK_SHROUD   = 140340 -- spirit template (Dwarven Ghost 40); legacy id was 504
 local SKYSHRINE_ID   = 114 -- zoneidnumber (canonical), not zone.id
 local BREW_ITEM      = 41408 -- McKenzie's Special Brew (alternate_currency 18)
 
@@ -113,6 +113,9 @@ local cakes_eaten  = 0
 local eaten        = { false, false, false, false }
 local ticks_left   = MISSION_SECONDS
 local empty_polls  = 0
+-- The shroud apply zones the client to itself; no ghost is present during the
+-- decoy-zone reload, so hold the empty-maze fail until the hop has settled.
+local shroud_grace_until = 0
 local window_open  = false
 local window_ticks = 0
 local cake_line    = 0
@@ -360,7 +363,7 @@ function event_timer(e)
 			-- -- an unattended binge is a lost binge
 			if #members == 0 then
 				empty_polls = empty_polls + 1
-				if empty_polls >= 2 then
+				if empty_polls >= 2 and os.time() >= shroud_grace_until then
 					fail_snack("The ghost has left the maze.")
 					return
 				end
@@ -432,7 +435,8 @@ function event_timer(e)
 			local id = client:CharacterID()
 			if client:GetRace() ~= 117 then
 				if seen_unshrouded[id] then
-					client:ApplyShroud(SNACK_SHROUD)
+					client:ApplySpiritShroud(SNACK_SHROUD)
+					shroud_grace_until = os.time() + 15
 					dismiss_pets(client)
 					-- Live-like: the shroud strips the real character's
 					-- buffs so nothing rides along into the ghost.

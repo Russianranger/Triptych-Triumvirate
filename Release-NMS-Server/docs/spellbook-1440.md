@@ -48,7 +48,7 @@ section. Produced with the upstream patcher (`tools/patcher/patch-eqgame.js
 are input `389709ec…` → output `f10534e3ae4ebe64f6dc9d56459c8ecd`
 (byte-identical to the upstream-tested build). Live copies and backups:
 
-- Live client dir (`C:\games\EQTriune`): patched `eqgame.exe`; originals kept
+- Live client dir (`C:\games\client`): patched `eqgame.exe`; originals kept
   as `eqgame_4gb_720.bak.exe` and `dinput8.pre1440.dll`; `testeqgame.exe`
   (md5 `240c8080…`) is the pristine stock client kept as an unpatched
   reference — it is expected to FAIL to zone in against the patched server.
@@ -68,7 +68,7 @@ retired (`OldSpellBook_UNUSED`). Consumers: the spell datatype search and
 (box has no v141 SDK). `ClientFiles/dinput8.dll` is gitignored — staging is
 disk-only; keep live, `Release\` and `ClientFiles\` in sync.
 
-## UI (live dir is authoritative: C:\games\EQTriune\uifiles)
+## UI (live dir is authoritative: C:\games\client\uifiles)
 
 Page-number labels (`SBW_LeftPageNum` / `SBW_RightPageNum`) were 20px wide in
 most skins, so pages 100–179 rendered as two digits. Widened for 3 digits,

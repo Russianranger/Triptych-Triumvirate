@@ -1933,6 +1933,7 @@ const NPCType *ZoneDatabase::LoadNPCTypesData(uint32 npc_type_id, bool bulk_load
 		t->charm_atk              = n.charm_atk;
 		t->skip_global_loot       = n.skip_global_loot != 0;
 		t->rare_spawn             = n.rare_spawn != 0;
+		t->rare_creature          = n.rare_creature != 0;
 		t->stuck_behavior         = n.stuck_behavior;
 		t->use_model              = n.model;
 		t->flymode                = n.flymode;
@@ -2206,7 +2207,7 @@ bool ZoneDatabase::LoadMercenaryInfo(Client* c)
 	}
 
 	for (const auto& e : l) {
-		if (e.Slot >= MAXMERCS) {
+		if (e.Slot >= c->GetMercenaryCapacity()) {
 			continue;
 		}
 
@@ -2246,7 +2247,7 @@ bool ZoneDatabase::LoadCurrentMercenary(Client* c)
 {
 	const uint8 mercenary_slot = c->GetMercSlot();
 
-	if (mercenary_slot > MAXMERCS) {
+	if (mercenary_slot >= c->GetMercenaryCapacity()) {
 		return false;
 	}
 
@@ -2298,7 +2299,7 @@ bool ZoneDatabase::SaveMercenary(Merc* m)
 		auto e = MercsRepository::NewEntity();
 
 		e.OwnerCharacterID = m->GetMercenaryCharacterID();
-		e.Slot             = (c->GetNumberOfMercenaries() - 1);
+		e.Slot             = c->GetMercSlot();
 		e.Name             = m->GetCleanName();
 		e.TemplateID       = m->GetMercenaryTemplateID();
 		e.SuspendedTime    = c->GetMercInfo().SuspendedTime;
@@ -2339,7 +2340,7 @@ bool ZoneDatabase::SaveMercenary(Merc* m)
 	auto e = MercsRepository::FindOne(*this, m->GetMercenaryID());
 
 	e.OwnerCharacterID = m->GetMercenaryCharacterID();
-	e.Slot             = (c->GetNumberOfMercenaries() - 1);
+	e.Slot             = c->GetMercSlot();
 	e.Name             = m->GetCleanName();
 	e.TemplateID       = m->GetMercenaryTemplateID();
 	e.SuspendedTime    = c->GetMercInfo().SuspendedTime;

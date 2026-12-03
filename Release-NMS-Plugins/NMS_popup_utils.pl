@@ -27,7 +27,17 @@ my %popups_title = (
     6280040 => "Sympathetic Strike Tutorial",
 );
 
-my %popups_text = (
+# Built on first use, not at file scope. These strings embed plugin::GetMaxClasses(), which
+# reaches quest::get_rule, and the boot plugin sweep (Embperl::DoInit) runs each plugin file's
+# body BEFORE PerlembParser::MapFunctions() binds the quest package. Evaluating the table here
+# therefore died on every zone boot with:
+#   Undefined subroutine &quest::get_rule called at ./quests\plugins/NMS_multiclass_utils.pl line 309
+my %popups_text;
+
+sub BuildPopupTexts {
+    return \%popups_text if %popups_text;
+
+    %popups_text = (
     6280010 => "You've equipped an item in your Power Source slot! It won’t grant stat bonuses while equipped there, but it will gain power as you earn experience. "
                ."With enough experience, it will upgrade to $color_enchanted Enchanted$color_end quality, and later to $color_legendary Legendary$color_end.<br><br>"
                ."The first time you gain experience with the item equipped, it will become $color_object NO DROP$color_end, even if it isn’t $color_object ATTUNABLE$color_end. "
@@ -43,13 +53,13 @@ my %popups_text = (
     6280020 => "Welcome to $color_legendary New Multiclass Server$color_end.<br><br>"
                ."You've arrived on the best $color_object Multiclass$color_end, $color_object Solo/Duo$color_end,  $color_object Single-Box$color_end, $color_object Progression$color_end EQEmu server in the world.<br><br>"
                ."$color_normal Features & Information" . $color_end . "<br>"
-               ."* $color_object Multiclassing$color_end - Choose up to three classes, and gain access to all of the skills, abilities, spells, equipment, and alternate advancement of those classes.<br>"
+               ."* $color_object Multiclassing$color_end - Choose up to " . plugin::GetMaxClasses() . " classes, and gain access to all of the skills, abilities, spells, equipment, and alternate advancement of those classes.<br>"
                ."* $color_object Solo/Duo$color_end - 'Group' content is fully soloable by any class combo. 'Raid' content may need a friend or two, but well-optimized and skilled players will be able to solo.<br>"
                ."* $color_object Single-Box$color_end - Multi-Boxing is NOT allowed on this server, nor is usage of ANY third-party software, such as MQ2. The character limit per IP is not enforced in $color_normal The Bazaar$color_end"
                .", our hub zone, so you may run traders and buyers if you desire!<br>"
                ."* $color_object Alternate Advancement$color_end - All classes start with selected class-defining AAs. Most other abilities, including out of era through TBS, available at level 51.<br>"
                ."* $color_object Tiered Items$color_end - Items can be found in three qualities; $color_normal Normal$color_end, $color_enchanted Enchanted$color_end, and$color_legendary Legendary$color_end with increasing rarity in drops. "
-               ."You can also upgrade your items over time by equipping them in your $color_normal Power Source$color_end slot.<br>"
+               ."You can also upgrade your items over time by wearing them and activating them in the $color_normal Evolution$color_end tab of your Inventory window.<br>"
                ."* $color_object Progression$color_end - Progression by expansion is unlocked per-account, rather than per-character. Right now, the maximum available expansion is " . GetMaxExpansionName() . ".<br>"
                ."* $color_object Fast Travel$color_end - $color_normal Magus Tearel$color_end in $color_normal The Bazaar$color_end can use his Magic Map to transport you to various locations. You start with a number of common locations unlocked, "
                ."and you can unlock more by visiting $color_normal Rune Circles$color_end scattered throughout the world.<br>"
@@ -70,11 +80,14 @@ my %popups_text = (
 
     6280040 => "You have found an item which either has (or has the ability to be upgraded to have) a$color_object Sympathetic Proc$color_end."
                ."These are some of the most critical gear you can obtain on $color_legendary New Multiclass Server$color_end, vastly enhancing your overall power.<br><br>"
-               ."These effects are generally only available on $color_legendary Legendary$color_end items, and you may need to upgrade this item using your Power Source slot to gain this effect.<br><br>"
+               ."These effects are generally only available on $color_legendary Legendary$color_end items, and you may need to upgrade this item by wearing it and activating it in your $color_normal Evolution$color_end tab to gain this effect.<br><br>"
                ."$color_object Sympathetic Strike$color_end - These abilities will deal additional damage whenever you $color_normal cast a damaging spell from a spell gem$color_end. Your $color_normal Spell Damage$color_end will also be applied.<br><br>"
                ."$color_object Sympathetic Healing$color_end - On the other hand, these abilities will add a healing component to $color_normal every beneficial spell you cast from a spell gem$color_end. Your $color_normal Heal Amount$color_end will also be applied.<br><br>"    
                ."It is important to note that these are, for the most part, $color_object Click Effects$color_end, not worn buffs, and each type will stack with each other.",
-);
+    );
+
+    return \%popups_text;
+}
 
 sub get_popup_config {
     my $popup_id = shift;
@@ -135,7 +148,7 @@ sub popup_exists {
 
     my $exists_in_popups = grep { $_ == $popup_id } values %popups;
 
-    if ($exists_in_popups && exists $popups_text{$popup_id} && exists $popups_title{$popup_id}) {
+    if ($exists_in_popups && exists BuildPopupTexts()->{$popup_id} && exists $popups_title{$popup_id}) {
         return 1;
     }
     
@@ -159,13 +172,13 @@ sub dispatch_popup {
         return 0;
     }
 
-    if (!exists $popups_title{$popup_id} || !exists $popups_text{$popup_id}) {
+    if (!exists $popups_title{$popup_id} || !exists BuildPopupTexts()->{$popup_id}) {
         quest::debug($client->GetCleanName() . " tried to invoke an invalid popup: $popup_id");
         return 0;  
     }
 
     my $title = $popups_title{$popup_id};
-    my $text = $popups_text{$popup_id};
+    my $text = BuildPopupTexts()->{$popup_id};
     my $negative_id = $popup_id + 9;
     my $buttons = 2;
     my $duration = -1;

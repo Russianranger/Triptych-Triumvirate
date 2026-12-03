@@ -5,21 +5,102 @@ LAN-oriented community server. Everything in this repo is tuned for play on a lo
 
 > **LAN only.** This release is intended for private/local-network play, of course it can be tweaked for network at discretion.
 
-### Local customizations in this fork
-
-Synced with `saltamontes5k/Triptych-Triumvirate` through
-`5f4cb116a42bb8dcd4c0fe1214845f6e0affc3fc` (November 1 content update), retaining the
-Android/LAN adaptations below. Source merge checks and their scope are recorded in
-[UPSTREAM_SYNC.md](UPSTREAM_SYNC.md).
-
-The source restores the local/LAN changes saved on `pre-sync`: the periodic client-version
-warning and forced Bazaar transfer are disabled, as are the UCS Discord webhook queue calls
-and processing thread. `Custom:ServerAuthStats` remains available for multiclass client
-updates. These source changes require rebuilding and deploying **zone** and **ucs**; the
-existing pre-built binaries do not include this restoration. See
-[Post-install fixes](#post-install-fixes) for details.
+See [TRASC Android/LAN setup](ANDROID_TRASC.md) for this fork’s retained customizations.
 
 ---
+### This update's changes (11/30)
+- more stability fixes esp regarding shroud and evolve code
+- arcade games don't look great but they work, added a slot machine game to the bazaar, plan to add more slot machines/arcade masters with zone specific pot
+- added handy class tab, handles both multiclass (for a price, same as what it costs at a big bird but in plat) and unshrouding
+- various progression fixes up to DoN, mostly regarding GoD
+- various quest fixes, blessing of gods rk 2 should be attainable for agnostics now, rk3-10 should be buyable for everyone (for now)
+- Moved Xeb to his void matching the NMS client loading art/monologue
+- scaffolding fixes Por/SoD/TSS mainly
+- npcs can now proc pet weapons among others, toggleable in rules, potentially very painful in raids but nice for pets
+- added tome tab and craft tab to store your ascendancy tomes and hoard your crafting items
+- bard song group items work in clickies
+- added battleclicky tab to nautilus vault, hold hostile-only clickies that will fire once on engage with hostile hit/nuke on a new target
+- made box of abu kar actually nice
+- 8 races without robes now use heroic armor robes, color isn't always 100pct, toggleable in rules
+- simplstic marriage system in at docks in oasis, req lvl 65 and 2 silver rings and 2 bottles of kalish, needs extensive testing
+
+### This update's changes (11/23)
+
+- Big one: Evolution tab works and now takes over what used to be the duty of the power source slot, you can evolve up to 3 worn items or socketed augs at once, see progress in your evolution tab
+by default evolving items from bags is off but that's an option too and you can use more than 3 by adjusting server rules
+- Some server stability fixes
+- Trophies, mounts on yards, service npcs and pets in, merchants in neighborhood (not for trophies yet)
+- Shrouds significantly less dependent on dll
+- Nautilus vault icon fix
+- Pets now con amiable, mutual friends also con amiable
+- Bards and enchanters can double charm, don't die
+- Retro races, post Kunark races without a no luclin option now have one
+- Another big one; Personal Loot offer system, default 0, has 5 settings
+#rules set Custom:LootSystem 5
+
+## Loot distribution modes (`Custom:LootSystem`)
+
+One setting controls how group loot works. Quest items and scripted drops always stay on the
+corpse in every mode and are looted normally.
+
+**0 — Classic (off):** No changes. Loot drops on the corpse exactly like stock EverQuest —
+open the corpse and take what you want.
+
+**1 — Personal offers (/nmsloot):** Loot goes to your /nmsloot window instead of the corpse.
+Everyone in the party is offered a copy of the same drops — first accept wins — and the corpse
+is emptied of dropped items (quest items stay). Coin is split automatically.
+
+**2 — Roll-off:** Each dropped item is rolled 1-100 among eligible players. The winner is
+offered the item through their loot window. Coin is split automatically.
+
+**3 — Random:** Each dropped item goes to a random eligible player, straight to their bags.
+Coin is split automatically.
+
+**4 — One looter:** All loot goes to one person (raid/party leader by default, with a
+fallback chain), straight to their bags. Coin is split automatically.
+
+**5 — Personal replay rolls:** Every group member gets their **own independent roll**
+of the monster's loot table, as if each of you had killed it — delivered to your /nmsloot
+window. The corpse keeps only quest items and the coin (loot the coin normally). Raids always
+use classic looting. This is the best mode for seeing rares in groups, since nobody competes
+for the same physical drop.
+
+In the window modes (1, 2, 5), unclaimed offers expire after a few minutes, and stackable
+drops that folded together show their total count in the item name (e.g. "Bone Chips (x12)").
+
+
+
+### This update's changes (11/14)
+
+- Some server stability fixes
+- Moved housing bags  so they're out of sight and leaving your house doesn't get you stuck inside of it in neighborhood zone (Kree)
+- fixed old housing instructions, replaced with new ones
+- more various housing fixes 
+- Gated Xeb dial encounter behind quarm flag so he doesn't yank and faceroll new to time players
+
+### This update's changes (11/13)
+
+- Housing and furniture placement works at a basic level still has some kinks, follow the menu guide, lot rent isn't in so hold on to Georgist High Fantasy Monopoly dreams
+- Mercs charge what they are worth
+- Various fixes to potimeA, if you killed quarm should be able to click on one of the dials on the gem monster side of potimeA for a special battle
+- Starvation/thirst code, off by default, customizable
+- LoN cards save progress and free starter kits in the bazaar, also an npc that sells them
+- Personal loot is in with 0 (off) and (soon 3 others) for now 1 where you and your group mate(s) each get a copy has been tested extensively, also loot theft halted with 1-4 on
+- No more grief kills of the vault merchant
+- Various quest fixes, powater/poearth issues
+- MacroQuest coexistence hardened: the old gCXStrAccess "drain" retired for read-only observation, plus a breadcrumb on the client's out-of-memory trap so crash dumps finally explain themselves.
+- LoN soundtrack stops with the card game
+- A little bird rebrand due to player bias against elementals
+- Rule-gated bazaar exile — unauthed-client handling is now a rule; disabled means one polite note per zone-in instead of the countdown
+- Keying is back for pre Pop zones to slow the rush
+- Added a rule to gate gaining tradeskills from raidboss kills
+
+### This update's changes (11/10)
+- Build from source (see Building); the client add-on builds from Release-NMS-Client too
+- lon card data (client-derived) removed from history too - one command puts it back from your own client: recreate-lon-data.bat <client-folder> (see Release-NMS-Server/docs/lon-card-data.md)
+- history scrubbed so the old binary blobs are gone for real, fresh clones are much lighter
+- the database zip and the maps are still included, nothing else moved
+
 ### This update's changes (11/1)
 - various server side stability fixes/fixes in general cherrypicked from downstream (Russianranger, GreyMouser69)
 - Achievements has pretty buttons up to UF and offers some rewards now, a bit op and a bit underwhelming, needs to be populated more
@@ -99,8 +180,6 @@ existing pre-built binaries do not include this restoration. See
   Daosheen, Freeport Arena, Corruption of Ro), Spirit Mark Armor, Arcstone, Tunare's Shrine,
   Black Orb of the Scrykin (rough, not quite completable, more scaffolding)
 - **GoD** — Qinimi events solo-requestable; Nalasrine stocks Muramite armor solvents
-- **Water theme** — First Ripple / Mal'zeth V'Tide questlines; **Echo of Memory renamed to
-  Triune of Fate** (matches modern upstream; client add-on + NPC updates)
 - **Heroic stats** — reworked to better represent actual classes, dinput8 also reflects this
 - **New rule** — `Custom:AllowAllClassesClickItems` (default **false**): let all classes click
   items regardless of class restrictions on click effects
@@ -113,8 +192,6 @@ existing pre-built binaries do not include this restoration. See
 - Added more waypoints to GoD, OoW
 - Added some holiday quest scaffolding
 - Added TBS/TSS quest placeholders, scaffolds
-- **Server binaries** rebuilt; **database re-sanitized** (housing, shroud state and guild
-  bank/ranks/tributes are now cleared as well)
 
 ### Earlier (9/9)
 
@@ -155,12 +232,38 @@ existing pre-built binaries do not include this restoration. See
 
 | Folder | What it is |
 | --- | --- |
-| [`Release-NMS-Server/`](Release-NMS-Server/) | The server (EQEmu-based), pre-built binaries, and the database dump |
+| [`Release-NMS-Server/`](Release-NMS-Server/) | The server (EQEmu-based) source; the database snapshot ships as a release asset |
 | [`Release-NMS-Client/`](Release-NMS-Client/) | `dinput8.dll` client add-on + the modified UI files |
 | [`Release-NMS-Quests/`](Release-NMS-Quests/) | Quest scripts (Perl / Lua) |
 | [`Release-NMS-Plugins/`](Release-NMS-Plugins/) | Perl plugins the quests depend on |
 
 Each folder has its own README with detailed instructions. Start with the server.
+
+## Repository history & releases
+
+This repo mirrors the project's real development history: each commit is a development commit
+(area prefix, with a body saying why), not a periodic whole-tree snapshot. That makes single
+features reviewable and portable — search for what you want and pull just that change:
+
+```
+git log --oneline --all --grep="housing"
+git show <sha>                 # inspect one change
+git cherry-pick <sha>          # pull it into your own fork
+git format-patch -1 <sha>      # or share it as a patch
+```
+
+Three things follow from that:
+
+- **The database snapshot is a release asset**, not a tracked file — download `release-peq.zip`
+  from the [latest release](https://github.com/saltamontes5k/Triptych-Triumvirate/releases) (see
+  Quick start below). Binaries were never tracked; build them from source.
+- **History was re-rooted once, on 2026-11-30.** Before that date the repo carried periodic
+  "content: refresh" snapshot commits in a separate lineage. That old lineage is preserved on the
+  `legacy/release-snapshots` branch (and its `release-2026-11-13` tag) if you need to compare.
+  Because of the re-root, GitHub cannot compute a diff against `tunaria/NMS-Release` even though
+  the code and credits trace there — upstream exchange here is patch-level, not shared ancestry.
+- Pull requests and issues are welcome, but merges happen in the development repo and land here
+  on the next release publish.
 
 ## What makes it different
 
@@ -169,7 +272,7 @@ Each folder has its own README with detailed instructions. Start with the server
 - **Triune of Fate** — an alternate currency that drops from kills and buys unlocks
 - **Item upgrade tiers** — drops can roll as Enchanted or Legendary versions
 - **Offline bazaar** — offline trader/buyer/barter support
-- **Glamour & languages** — mount glamour merchant, armour glamour, and a languages trainer
+- **Glamour & languages** — mount glamour merchant, armour glamour, and a languages trainer Also #illusion to store/use illusions from
 - **Personal Power** — Personal procs via blessing of the gods questline, not from AAs, clickies, and not from augs. It follows the PC around
 - **Tome trainers** — located in the bazaar backrooms
 - **Legends of Norrath Card Game** - Trading Card game, for nostalgia, has rewards, free 5 packs a month for existing, packs rare world drop**
@@ -179,7 +282,8 @@ Each folder has its own README with detailed instructions. Start with the server
 - **Shrouds** - Shrouds, transform into a different monster-singular class, currently includes one monster quest
 - **Tradeskill by Quest and Raiding** - Tradeskill via Monster quest (well inanimate object quest) and soon raise tradeskills directly via killing of select raid bosses
 - Assorted client-side quality-of-life fixes, shipped as `dinput8.dll`
-
+- **Housing and Lots** - Houses you can live in and furnish
+- **85 Level Cap and Goal of UF Reachable Progression** - Lvl 85 player cap and a goal of making up to UF reachable progression wise
 ---
 
 ## Quick start (LAN)
@@ -195,38 +299,32 @@ will need the RoF2-era client this server was built against. See
 
 They are already in place for a fresh checkout — no separate download needed.
 
-**3. Set up the database.** Unzip `Release-NMS-Server/database/release-peq.zip` and import it
-into an empty schema. It contains **no player data** — it is a fresh world.
+**3. Set up the database.** Download `release-peq.zip` from the
+[latest release](https://github.com/saltamontes5k/Triptych-Triumvirate/releases) (the snapshot is
+no longer tracked in the repo) and import it with a MariaDB client (tested with 12.3; the dump
+uses MariaDB-only collations, so MySQL cannot import it). The dump creates its own schema,
+**`release_peq`**, so there is no schema name to pass:
 
-**4. Run the server.** Pre-built Windows binaries are in `Release-NMS-Server/bin/Release/`
-(`world.exe`, `zone.exe`, `ucs.exe`, `queryserv.exe`, `loginserver.exe`, `eqlaunch.exe` and
-`shared_memory.exe`, plus their DLLs and opcode/patch configs). Copy
+```
+tar -xf release-peq.zip
+mariadb -u root < release-peq.sql
+```
+
+It contains **no player data** — it is a fresh world.
+
+**4. Build and run the server.** Binaries are **not shipped** — build from source (see
+**Building** below); they land in `Build\bin\Release\`. Copy
 `eqemu_config.json.example` and `login.json.example` to their real names and set your DB
-credentials, then start `world.exe` (or use the included `start-servers.bat`).
+credentials (both already point at `release_peq`), then start `world.exe` (or use the included
+`start-servers.bat`). The release database has **no accounts** — the loginserver creates yours
+on first login. To go GM after that:
 
-Before starting, check `server.database` and `server.qsdatabase` in `eqemu_config.json`, plus
-`database` in `login.json`. For the usual single-schema installation, use the same database
-name and credentials in all three. `server.content_database` is optional; the supplied
-example leaves it blank. If you use a separate content database, configure it deliberately.
-
-Use `127.0.0.1` for a client and server on the same machine. For LAN clients, advertise the
-server's LAN address in `server.world.address`, `server.world.localaddress`, and
-`server.ucs.host`; point the client's `eqhost.txt` and `login.json`'s
-`general.eqemu_loginserver_address` at the login server's reachable address and configured
-port. Keep database and internal service addresses on loopback when those services run on
-the same machine.
-
-Prefer to build from source instead? See **Building** below.
+```
+UPDATE account SET status = 250 WHERE name = '<your login>';
+```
 
 **5. Install quests and plugins.** Copy `Release-NMS-Quests/` into your server's `quests/` folder
-and `Release-NMS-Plugins/` into `quests/plugins/`. Create those destination folders if needed,
-then copy each source folder's **contents** into it to avoid an extra nested directory.
-
-Keep the Lua modules at `quests/lua_modules/`. The current configuration example sets
-`server.directories.lua_modules` to that path. If an older installation expects
-`lua_modules/` at the server root, update its configured path or copy the modules there as
-well. A second copy is only needed when that installation actually uses both paths; keep
-any copies synchronized when updating quests.
+and `Release-NMS-Plugins/` into `quests/plugins/`.
 
 **6. Client data files.** `spells_us.txt`, `dbstr_us.txt`, `SkillCaps.txt` and `BaseData.txt`
 are generated from the server DB and are **not shipped** in this repo. With the database
@@ -239,20 +337,20 @@ export-client-files.bat <your-EQ-client-folder>
 It runs the exporter and copies all four files into your client folder and its `Resources\`
 folder. Re-run any time you change spells, skills or item text in the database.
 
-On Linux, from the runtime directory containing your active `eqemu_config.json` and exporter:
+**7. Install the client add-on.** Build `dinput8.dll` from `Release-NMS-Client/eqgame_dll`
+(VS 2022, **Win32/x86** — it is not shipped) and copy `Release-NMS-Client/ClientFiles/`
+over your client. See [the client README](Release-NMS-Client/README.md) — it also covers
+the known art gaps.
 
-```bash
-mkdir -p export
-./export_client_files
+**8. Optional — Legends of Norrath card game.** The card data is Daybreak-copyright, so it is
+not shipped either — recreate it from your own client:
+
+```
+recreate-lon-data.bat <your-EQ-client-folder>
 ```
 
-Copy the generated `spells_us.txt`, `dbstr_us.txt`, `SkillCaps.txt`, and `BaseData.txt` from
-`export/` into the client directory and its `Resources/` folder. Refreshing `dbstr_us.txt`
-also addresses missing AA descriptions shown as **Unknown DB strings** when caused by stale
-client data.
-
-**7. Install the client add-on.** Copy `Release-NMS-Client/ClientFiles/` over your client.
-See [the client README](Release-NMS-Client/README.md) — it also covers the known art gaps.
+Until you run it the card game simply stays off (one log line per world boot) and everything
+else is unaffected. Details: [the LoN card data doc](Release-NMS-Server/docs/lon-card-data.md).
 
 ---
 
@@ -294,126 +392,8 @@ Install the dependencies (Debian/Ubuntu):
 ```
 sudo apt install build-essential cmake ninja-build git \
      libmysqlclient-dev libperl-dev libboost-dev liblua5.1-0-dev \
-     zlib1g-dev uuid-dev libssl-dev libdbd-mysql-perl
+     zlib1g-dev uuid-dev libssl-dev
 ```
-
-### Android ARM64 (Debian/Ubuntu proot through Termux)
-
-On Android devices such as the AYN Thor, run these commands inside the Debian/Ubuntu
-ARM64 proot environment used for the server. Install the Linux dependencies above in
-that environment first. The Lua paths below refer to the proot distribution's libraries.
-
-From the repository root, enter the server source directory and configure the build:
-
-```bash
-cd Release-NMS-Server
-cmake -S . -B build \
-  -DLUA_INCLUDE_DIR=/usr/include/lua5.1 \
-  -DLUA_LIBRARY=/usr/lib/aarch64-linux-gnu/liblua5.1.so
-```
-
-`zone/CMakeLists.txt` includes
-`target_include_directories(lua_zone PRIVATE ${LUA_INCLUDE_DIR})` immediately after
-the `lua_zone` library declaration so its sources can find Lua headers such as `lua.hpp`.
-
-Build from the same server source directory:
-
-```bash
-cmake --build build -j2
-```
-
----
-
-## Post-install fixes
-
-### Client-version enforcement
-
-`Release-NMS-Server/zone/client_process.cpp` retains the `pre-sync` customization that
-comments out the `RuleB(Custom, ServerAuthStats) && InZone() && !CAuthorized` block. This
-prevents its repeated client-version warnings and forced transfer to the Bazaar. It does
-not disable account login or change the `Custom:ServerAuthStats` rule, which other
-multiclass features use. A compatible client add-on is still needed for the features that
-depend on it.
-
-### Discord webhooks in UCS
-
-Discord forwarding is disabled in this fork's source to avoid repeated `404 Unknown Webhook`
-errors on installations without a valid webhook:
-
-- `ucs/worldserver.cpp`: the `QueuePlayerEventMessage` and `QueueWebhookMessage` calls are
-  commented out.
-- `ucs/ucs.cpp`: `std::thread(PlayerEventQueueListener).detach()` is commented out.
-
-The listener function remains in place. To restore Discord forwarding, configure valid
-webhooks and uncomment **both queue calls and the thread creation**, then rebuild UCS.
-Ordinary chat/mail processing and player-event log initialization remain enabled. Do not
-remove unrelated game content named Discord, such as Priest of Discord or Gates of Discord.
-
-For an existing Linux build configured in `Release-NMS-Server/build`, run from the repository
-root:
-
-```bash
-cmake --build Release-NMS-Server/build --target zone ucs -j2
-```
-
-Adjust the build-directory path to match your existing CMake build. Stop the server, deploy
-the rebuilt `zone` and `ucs` binaries to the runtime installation if it is separate, then
-restart. Pulling source alone does not update running binaries.
-
-### Perl DBD::mysql door/quest errors
-
-If clicking doors or running quests reports `Can't locate DBD/mysql.pm` or
-`install_driver(mysql) failed`, install the module in the environment that actually runs
-the server. On Debian/Ubuntu, including a Debian/Ubuntu proot installation:
-
-```bash
-sudo apt update
-sudo apt install -y libdbd-mysql-perl
-perl -MDBD::mysql -e 'print "DBD::mysql loaded OK\n"'
-```
-
-Omit `sudo` when already running as root. These are Debian/Ubuntu package names; installing
-the module in another host environment does not make it available inside proot. Restart the
-affected zone/server after installing it. No C++ source change is required.
-
-### Nektulos Forest NPC elevation and pathing
-
-On the installation tested with the older Triune seed, NPCs falling from above, walking
-underground, or following paths through the air were resolved by using the legacy Nektulos
-geometry/navigation files. Apply this only when the symptoms and map mismatch are present;
-the current database may use different geometry. Map packs are supplied separately.
-
-Stop the server and, from its runtime directory, first confirm that both legacy files
-exist. Back up and replace only the `.map` and `.nav` files:
-
-```bash
-(
-    set -eu
-    test -f maps/legacy/base/nektulos.map
-    test -f maps/legacy/nav/nektulos.nav
-    nektulos_backup_dir=$(mktemp -d maps/nektulos-backup.XXXXXX)
-    cp -a maps/base/nektulos.map "$nektulos_backup_dir/"
-    cp -a maps/nav/nektulos.nav "$nektulos_backup_dir/"
-    printf 'Nektulos backup: %s\n' "$nektulos_backup_dir"
-    cp -f maps/legacy/base/nektulos.map maps/base/nektulos.map
-    cp -f maps/legacy/nav/nektulos.nav maps/nav/nektulos.nav
-    ls -lh maps/base/nektulos.map maps/nav/nektulos.nav
-)
-```
-
-Keep the printed backup path. Water files are unchanged. Restart the server so the zone
-process loads the replacement files; leaving and re-entering a still-running zone is not
-enough. Check NPC spawn elevations and roaming paths in Nektulos. Do not mass-edit database
-spawn elevations to compensate for incorrect map geometry.
-
-To undo the replacement, stop the server and use the actual backup path printed above:
-
-```bash
-cp -f maps/nektulos-backup.XXXXXX/nektulos.map maps/base/nektulos.map
-cp -f maps/nektulos-backup.XXXXXX/nektulos.nav maps/nav/nektulos.nav
-```
-
-Restart the server again after restoring the files.
 
 ---
 
@@ -426,33 +406,27 @@ Honest state of the world, so you know what you are getting into:
   hooks are one of the biggest gaps in the content along with bad hps.
 - **DoN alternate currency** (radiant/ebon crystals) is not implemented yet.
 - **Shrouds and houses** are still being tuned, especially houses
-- Deity quests rank 3+ need to be put in
+- Deity quests rank 3+ need to be put in, current plat placeholder for 3+
 - Many OoW+ AAs don't do anything, there are broken swarm pet spells and broken spells in general
 - merchants LDoN-UF ranges have no or missing stock
-- quest tester went down this week, didn't test Halloween/deity quests yet
 - you have to do everything again for travel achievements
-- achievements hunter system isn't in and nms innate slayer system appears to be too distinct for a clean merge, at best maybe a hybrid system in the future
-- housing needs more passes
-- shroud code needs more passes
-- legendary/master mercs in and have bot brains in merc bodies, future availability for multiclassing possible though currently EQbot AI chokes on it, they're cheap right now but that will change in the future
+- housing and shroud code needs more passes
+- legendary/master mercs in and have bot brains in merc bodies, future availability for multiclassing possible though currently EQbot AI chokes on it
 - few silly OMM quests in, not properly level locked not properly tested
 - avatar of wing ring in poair is glitchy but completable
-- if there's any major delay entering emps room after engage you get multiple bloods with chance of multiple emperors, strategize wisely
 - new librarian npc to act as offline guide for flagging, he's not 100pct correct on things yet
-- custom xeb (evil zeb) event in but needs finetuning/is buggy
 - tzvz can be cheesed for tradeskill grinding,
-- blessings of gods questline needs more tuning and some deities/agnostic line may not be completable yet
 - various npcs facing the wrong way, wrong appearance etc
-- today you just faceroll and click into vexthal/ssra (emp area is keyed), in the future i may bring the keying quest back so you spend quality time on the moon
-- can also faceroll and click into vp, may change this in future and add vp as progression prereq for something
+- curio traps in veeshan/poair (don't click the loot) has not been heavily tested
+- npcs in baz too close to walls
+- 8 robeless races robes aren't always the right color
+- loot rules 2-4 don't go through nmsloot
 
 ---
 
 ## Deity Quest
 
-Blessing of Gods is in, only rank 1 attainable for now. See Blessing of God NPC in bazaar for rank 1. for veeshaan/agnostic think of the one common gem unused for imbueds. Cleric merchant sells new imbued spell for Veeshan** You get these abilities without anything special, just upon question completion trigger automatically in combat. Will need tuning
-
-# Deity Blessings — Proc Effect Chart
+## Deity Blessings — Proc Effect Chart
 
 Source of truth: `deity_blessings.pl` (`%BLESS_PROC`). The "Blessing of the God" system grants each deity a set of proc effects keyed by trigger type:
 
@@ -467,73 +441,81 @@ Source of truth: `deity_blessings.pl` (`%BLESS_PROC`). The "Blessing of the God"
 Proc chart by trigger
 Triggers: melee = landed melee/ranged hit · hostile cast = completed damage spell · reflect = incoming melee hit · beneficial = any heal/buff/utility cast · passive = applied on zone-in. All procs share one roll (Rank I = 1%, Rank II = 3%) with a 2-second internal cooldown; hostile triggers require combat; CC casts never proc; "heal if hurt" only fires below 50% HP.
 
-God	Melee hit	Hostile cast	Reflect	Beneficial cast	Passive
-Bertoxxulous	Disease/Poison nuke (random)	same	Disease	generic self-heal	—
-Brell Serilis	Dyn's Dizzying Draught	Dyn's	—	group heal + 10% if hurt	—
-Cazic-Thule	Fear/Root/Poison (random)	same	Fear + Root + Poison	generic self-heal	—
-Erollisi Marr	lifetap	mana tap	—	10% if hurt	—
-Bristlebane	mischief¹	mischief¹	—	mischief¹	—
-Innoruuk	lifetap	lifetap + mana tap + 200 hate	—	generic self-heal	—
-Karana	weapon twinproc	twincast	—	twincast	—
-Mithaniel Marr	Dyn's	Dyn's	—	group heal + 10% if hurt	—
-Prexus	cold nuke	twincast-cold + cold nuke	—	group heal + 10% if hurt	—
-Quellious	−200 hate + mana tap + rare Dyn's (10% sub-roll)	−200 hate + mana tap + twincast	—	10% self-heal	—
-Rallos Zek	lifetap + 150 hate + flurry	lifetap + twinproc + 150 hate	—	10% if hurt	—
-Rodcet Nife	group heal	group heal	—	group heal	—
-Solusek Ro	fire nuke	twincast-fire + fire nuke	—	twincast	—
-the Tribunal	lifetap-if-hurt-else-nuke	same	—	10% if hurt	—
-Tunare	snare + 4% heal	— (heals only)	—	8% heal	damage shield on zone-in (only passive)
-Veeshan	Fire/Cold/Magic (random)	same	—	10% if hurt	—
-Agnostic (unbound)	mischief¹	mischief¹	—	mischief¹	—
+| God | Melee hit | Hostile cast | Reflect | Beneficial cast | Passive |
+| --- | --- | --- | --- | --- | --- |
+| Bertoxxulous | Disease/Poison nuke (random) | same | Disease | generic self-heal | — |
+| Brell Serilis | Dyn's Dizzying Draught | Dyn's | — | group heal + 10% if hurt | — |
+| Cazic-Thule | Fear/Root/Poison (random) | same | Fear + Root + Poison | generic self-heal | — |
+| Erollisi Marr | lifetap | mana tap | — | 10% if hurt | — |
+| Bristlebane | mischief¹ | mischief¹ | — | mischief¹ | — |
+| Innoruuk | lifetap | lifetap + mana tap + 200 hate | — | generic self-heal | — |
+| Karana | weapon twinproc | twincast | — | twincast | — |
+| Mithaniel Marr | Dyn's | Dyn's | — | group heal + 10% if hurt | — |
+| Prexus | cold nuke | twincast-cold + cold nuke | — | group heal + 10% if hurt | — |
+| Quellious | −200 hate + mana tap + rare Dyn's (10% sub-roll) | −200 hate + mana tap + twincast | — | 10% self-heal | — |
+| Rallos Zek | lifetap + 150 hate + flurry | lifetap + twinproc + 150 hate | — | 10% if hurt | — |
+| Rodcet Nife | group heal | group heal | — | group heal | — |
+| Solusek Ro | fire nuke | twincast-fire + fire nuke | — | twincast | — |
+| the Tribunal | lifetap-if-hurt-else-nuke | same | — | 10% if hurt | — |
+| Tunare | snare + 4% heal | — (heals only) | — | 8% heal | damage shield on zone-in (only passive) |
+| Veeshan | Fire/Cold/Magic (random) | same | — | 10% if hurt | — |
+| Agnostic (unbound) | mischief¹ | mischief¹ | — | mischief¹ | — |
 ¹ Mischief = 40% pickpocket + steal victim's appearance, 60% mimicry (copy a random other god's bundle for that trigger; never copies itself or another mimic tree).
 
-Agnostic causes (bind at the PoT Keeper, before Rank I)
+### Agnostic causes (bind at the PoT Keeper, before Rank I)
 Choosing a cause routes all procs through that god's row above from Rank I onward; the god is never named in game, only the label. Changing cause later severs everything.
 
-Cause label	Hidden god	Cause label	Hidden god
-Legacy	Bertoxxulous	Adventure	Karana
-Wealth	Brell Serilis	Valor	Mithaniel Marr
-Myself	Cazic-Thule	Glory	Prexus
-Love	Erollisi Marr	Peace	Quellious
-Fun and Games	Bristlebane	Battle	Rallos Zek
-Revenge	Innoruuk	People	Rodcet Nife
-Power	Solusek Ro	Justice	the Tribunal
-Nature	Tunare	Knowledge and Reason	Veeshan
-Rank 2 — the Deity Favors
+| Cause label | Hidden god | Cause label | Hidden god |
+| --- | --- | --- | --- |
+| Legacy | Bertoxxulous | Adventure | Karana |
+| Wealth | Brell Serilis | Valor | Mithaniel Marr |
+| Myself | Cazic-Thule | Glory | Prexus |
+| Love | Erollisi Marr | Peace | Quellious |
+| Fun and Games | Bristlebane | Battle | Rallos Zek |
+| Revenge | Innoruuk | People | Rodcet Nife |
+| Power | Solusek Ro | Justice | the Tribunal |
+| Nature | Tunare | Knowledge and Reason | Veeshan |
+### Rank 2 — the Deity Favors
 Rank I = idol hand-in as before (god-followers at the Bazaar keeper; agnostics: cause + blank idol at the PoT keeper only). Rank II = that god's favor quest (agnostics must do all 16 — no royal road; progress shows in the devotion window). Reward per favor: that god's Fireworks Focus; Rank II also grants a Potion of Adventure II.
 
-God	Favor quest	Giver — zone
-Bertoxxulous	Culling Fever	Avatar — East Karana gnoll reaver camp
-Brell Serilis	Crafting a Party	Roderik — Butcherblock
-Cazic-Thule	A Taste of Fear	Avatar — Feerrott
-Erollisi Marr	Love, Norrathian Style	Aspect — South Ro coast
-Bristlebane	Party Favor	the Image — Plane of Knowledge
-Innoruuk	The Power of Hatred	evil little imp — Innothule
-Karana	Tears of a God	Avatar — South Karana (Tober in North Karana)
-Mithaniel Marr	Deliver Us from Evil	Avatar — Plane of Tranquility
-Prexus	Fishing for Blessings	Primate — Erud's Crossing
-Quellious	Peace and Understanding	Avatar — Plane of Tranquility
-Rallos Zek	Warrior's Rest	Avatar — Plane of Tranquility (Togg in Lavastorm)
-Rodcet Nife	Healing Touch	Helera Garet — North Qeynos
-Solusek Ro	Bonfires of Vanity	Avatar — North Ro
-the Tribunal	Justice of the Tribunal	Herald — Plane of Tranquility
-Tunare	The Gift of Life	Avatar — Greater Faydark
-Veeshan	Memory in Crystal	crystalline avatar — Plane of Knowledge (5-question trivia)
+| God | Favor quest | Giver — zone |
+| --- | --- | --- |
+| Bertoxxulous | Culling Fever | Avatar — East Karana gnoll reaver camp |
+| Brell Serilis | Crafting a Party | Roderik — Butcherblock |
+| Cazic-Thule | A Taste of Fear | Avatar — Feerrott |
+| Erollisi Marr | Love, Norrathian Style | Aspect — South Ro coast |
+| Bristlebane | Party Favor | the Image — Plane of Knowledge |
+| Innoruuk | The Power of Hatred | evil little imp — Innothule |
+| Karana | Tears of a God | Avatar — South Karana (Tober in North Karana) |
+| Mithaniel Marr | Deliver Us from Evil | Avatar — Plane of Tranquility |
+| Prexus | Fishing for Blessings | Primate — Erud's Crossing |
+| Quellious | Peace and Understanding | Avatar — Plane of Tranquility |
+| Rallos Zek | Warrior's Rest | Avatar — Plane of Tranquility (Togg in Lavastorm) |
+| Rodcet Nife | Healing Touch | Helera Garet — North Qeynos |
+| Solusek Ro | Bonfires of Vanity | Avatar — North Ro |
+| the Tribunal | Justice of the Tribunal | Herald — Plane of Tranquility |
+| Tunare | The Gift of Life | Avatar — Greater Faydark |
+| Veeshan | Memory in Crystal | crystalline avatar — Plane of Knowledge (5-question trivia) |
 
 
 ## Future Plans
 - More modernization to match more current versions of EQEMU
 - Various changes that catch eye
-- more scaffolding, hope to have progression up to uf at least semi-retail, then after that start filling with custom
+- more scaffolding, hope to have progression up to uf, then after that start filling with custom
 - force lvl 60+ to v1 shards for better compatibility with ldon+ zones
 - future plans for future xpansions/newbie quests at pok level - revamp these to pop-tier or better, especially zones that get looked over due to server's progression-style (crescent reach, eastern wastes, etc)
 - explorer path scaffold for ldon+ scaffold, only hero available right now
 - more quests for the Blessing of the gods line
+- make use of all those dials and jail area in potimeb/a
 - more 'monster' quests to grind tradeskills, also kill select raidbosses to raise skills ala the old non-graphical MUDs that inspired EQ
-- more functional housing system, explore housing in non-neighborhood zone if possible
-- marriage system with live eq style con ally to spouse
 - nimbus and more illusion prizes
 - unique utility spells/aas
+- custom slot machine arcade game for crow's in qeynos, shadow haven, highpass hold and atiiki basement casinos
+- add ability to change religion at religious quest npc by giving them water of their religion
+- server rule opt in land rent and escrow with possible events like Georgist monopoly game 
+- way to attain trophies outside of gm summoning items
+- PoWar content and custom content, also a lvl 85 version of the zone if you are above 65
+- live like chapel marriage with custom marriage code
 
 ## Credits
 

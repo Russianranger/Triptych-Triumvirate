@@ -659,6 +659,22 @@ N(OP_CharacterSetCreateRequest),
 N(OP_CharacterSetMoveRequest),
 N(OP_CharacterSetUnlockRequest),
 N(OP_SuppressBuffNameInfo),
+// /nmsloot personal loot offers. OP_NmsLootOffer/Decision carry the module's dinput8 window
+// protocol on OUR dll's numbers (0x140C/D - the module ships them on 0x140A/B, which this
+// server's OP_NMSWindowData/Event own). The OP_PersonalLoot* family is Hailstone's add-on
+// protocol and keeps ITS wire numbers (hailstone-nms nms_packets.h); 0x140E stays unused.
+N(OP_NmsLootOffer),
+N(OP_NmsLootDecision),
+N(OP_ClientReport),
+// Hero tab (Class window in the client add-on). Its own number because 0x140C is
+// OP_NmsLootOffer here; 0x1401 is absent from the canonical RoF2 table
+// (docs/hero-tab-port-plan.md section 2). Client->Server only.
+N(OP_HeroRequest),
+N(OP_PersonalLootList),
+N(OP_PersonalLootFilters),
+N(OP_PersonalLootAction),
+N(OP_PersonalLootSettings),
+N(OP_PersonalLootHistory),
 // shroud opcodes: native RoF2 client opcodes (see utils/scripts/opcode_scripts/opcodelist.txt)
 N(OP_Shroud),
 N(OP_ShroudSelectionWindow),
@@ -758,4 +774,38 @@ N(OP_RealEstateItemQuery),           // 0x050c client asks for an estate's item 
 N(OP_RealEstateItemList),            // 0x1cef estate item list (S2C)
 N(OP_RealEstatePlacementCommit),     // 0x711a placement commit (C2S, 96 bytes)
 N(OP_RaceChangeRequest),           // 0x754e: RaceChangeWnd "Submit Race"
+N(OP_NMSWindowData),               // 0x140a script-drawn NMS window state: open/close/widgets/canvas frames (S2C)
+N(OP_NMSWindowEvent),              // 0x140b NMS window capability hello + button/key/input/grid/canvas events (C2S)
+// Stock RoF2 marketplace window. The client opens the window locally
+// (/marketplace or the Storeline button) and asks the zone for data on three
+// request opcodes; the item/category row layouts were recovered from the
+// client's parsers (game_connection marketplace functions, 0x7F8A30/0x7F9170).
+N(OP_MarketplaceRequest),          // 0x356f C2S: marketplace data request (2 bytes), sent when the window opens
+N(OP_MarketplaceRequest2),         // 0x54e6 C2S: second marketplace request (2 bytes)
+N(OP_MarketplaceQuery),            // 0x5bd5 C2S: marketplace query (78 bytes)
+N(OP_MarketplaceItems),            // 0x1e9f S2C: item list (u32 count, then rows)
+N(OP_MarketplaceCategories),       // 0x09bf S2C: category list (u32 count, then rows)
+N(OP_MarketplacePreview),          // 0x4b7f S2C: preview/selection update
+N(OP_MarketplaceUnavailable),      // 0x0114 S2C: hide the stock window ("marketplace unavailable")
+// Hailstone housing cross-reference: numbers this tree had no name for, taken from
+// hailstone-client v0.7.1-beta src/net/real_estate_packets.h. Appended last so no existing enum
+// value moves. Mapping a name is not behaviour -- zone/client_packet.cpp k_log_only_rof2 only
+// logs them. Direction is the client's (S2C unless noted).
+N(OP_RealEstateNop1),                 // 0x0351 S2C explicit no-op
+N(OP_RealEstateOwnedItemListToggle),  // 0x0c13 S2C toggle beside the 0x3e00 owned-item list
+N(OP_RealEstateItemSummaryUpdate),    // 0x1097 S2C update an estate's item summary
+N(OP_RealEstateItemRemoved),          // 0x1baf S2C item-summary row removed
+N(OP_RealEstateItemRowAdd),           // 0x2cf7 S2C add one item-summary row
+N(OP_RealEstateAccessList),           // 0x3968 S2C access list; its last dword is optional
+N(OP_RealEstateNop2),                 // 0x3d94 S2C explicit no-op
+N(OP_RealEstateRemove),               // 0x4f09 S2C estate record removal (0x63fd/0x6fd0 body)
+N(OP_RealEstateItemMenu13),           // 0x64a3 item-menu case 13 (C2S, unresolved semantics)
+N(OP_RealEstateOwnedListToggle),      // 0x76c6 S2C toggle beside the 0x2aa7 owned list
+N(OP_RealEstateItemSummaryForget),    // 0x7d28 S2C forget the item summary
+// Fall of Illsalin monster-mission panel (RoF2 May 10 2013). The four wire values are new;
+// the wire/selector adapter is not ported yet, so these are names only until that phase.
+N(OP_FallMonsterCatalogue),
+N(OP_FallMonsterDetails),
+N(OP_FallMonsterSelectRole),
+N(OP_FallMonsterSelectionResult),
 // mail and chat opcodes located in ../mail_oplist.h

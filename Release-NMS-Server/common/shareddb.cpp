@@ -842,8 +842,22 @@ bool SharedDatabase::GetInventory(Client *c)
 	);
 
 	if (results.empty()) {
-		LogError("Error loading inventory for char_id {} from the database.", char_id);
-		return false;
+		// No rows is a legal state, not a failure: SaveInventory only writes rows for
+		// items that exist, so a character with an empty inventory has none at all.
+		// GetWhere also comes back empty when the query itself fails, so the two cases
+		// are told apart here -- reporting "no rows" as an error fired on every zone-in
+		// of a bare character, while skipping BulkSendInventoryItems on a real failure
+		// would hand the client an empty inventory over items that still exist.
+		auto count_result = QueryDatabase(
+			fmt::format("SELECT COUNT(*) FROM inventory WHERE character_id = {}", char_id)
+		);
+
+		if (!count_result.Success()) {
+			LogError("Error loading inventory for char_id {} from the database.", char_id);
+			return false;
+		}
+
+		return true;
 	}
 
 	for (auto const& row: results) {
@@ -1017,6 +1031,67 @@ bool SharedDatabase::GetInventory(Client *c)
 				inst->SetEvolveCurrentAmount(t->current_amount);
 				inst->CalculateEvolveProgression();
 				inst->SetEvolveFinalItemID(t->final_item_id);
+			}
+		}
+
+		// Socketed augments evolve as first-class items; bind their rows the
+		// same way the parent was just bound (fresh socketed instances from
+		// PutAugment above start with default evolve details, and the parent
+		// binding above only touches the parent instance).
+		if (item->IsClassCommon()) {
+			for (int i = EQ::invaug::SOCKET_BEGIN; i <= EQ::invaug::SOCKET_END; i++) {
+				EQ::ItemInstance *aug = inst->GetAugment(i);
+				if (!aug || !aug->IsEvolving()) {
+					continue;
+				}
+
+				if (slot_id >= EQ::invslot::EQUIPMENT_BEGIN && slot_id <= EQ::invslot::EQUIPMENT_END) {
+					aug->SetEvolveEquipped(true);
+				}
+
+				auto aug_it = std::ranges::find_if(
+					e_results.cbegin(),
+					e_results.cend(),
+					[&](const CharacterEvolvingItemsRepository::CharacterEvolvingItems &x) {
+						return x.item_id == aug->GetID();
+					}
+				);
+
+				if (aug_it == std::end(e_results)) {
+					auto e = CharacterEvolvingItemsRepository::NewEntity();
+
+					e.character_id  = char_id;
+					e.item_id       = aug->GetID();
+					e.equipped      = aug->GetEvolveEquipped();
+					e.final_item_id = EvolvingItemsManager::Instance()->GetFinalItemID(*aug);
+
+					auto r = CharacterEvolvingItemsRepository::InsertOne(*this, e);
+					e.id   = r.id;
+					e_results.push_back(e);
+
+					aug->SetEvolveUniqueID(e.id);
+					aug->SetEvolveCharID(e.character_id);
+					aug->SetEvolveItemID(e.item_id);
+					aug->SetEvolveActivated(e.activated);
+					aug->SetEvolveEquipped(e.equipped);
+					aug->SetEvolveCurrentAmount(e.current_amount);
+					aug->CalculateEvolveProgression();
+					aug->SetEvolveFinalItemID(e.final_item_id);
+				}
+				else {
+					aug->SetEvolveUniqueID(aug_it->id);
+					aug->SetEvolveCharID(aug_it->character_id);
+					aug->SetEvolveItemID(aug_it->item_id);
+					aug->SetEvolveActivated(aug_it->activated);
+					aug->SetEvolveEquipped(aug_it->equipped);
+					aug->SetEvolveCurrentAmount(aug_it->current_amount);
+					aug->CalculateEvolveProgression();
+					aug->SetEvolveFinalItemID(aug_it->final_item_id);
+				}
+
+				// Socketed augs are now listed in the client's Evolution tab, so
+				// activation is the player's choice there - auto-activating here
+				// would also bypass EvolvingItems:MaxActiveEvolvingItems.
 			}
 		}
 
@@ -2009,7 +2084,7 @@ void SharedDatabase::LoadSpells(void *data, int max_spells) {
 	// i.e. strlen(nullptr). That is exactly how shared_memory.exe used to die
 	// (EXCEPTION_ACCESS_VIOLATION in strlen) loading a custom spell whose
 	// typedescnum/effectdescnum were NULL: the crash is in the numeric parse, not
-	// in the copies below, so the real fix is the data. `shroudref/null_columns.py`
+	// in the copies below, so the real fix is the data. `<client-dump>/null_columns.py`
 	// reports NULLs per column for any table; run it after editing spells.
 	auto field = [](const char *value) -> const char * {
 		return value ? value : "";

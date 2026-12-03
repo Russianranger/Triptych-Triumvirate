@@ -154,6 +154,7 @@ int command_init(void)
 		command_add("grid", "[add/delete] [grid_num] [wandertype] [pausetype] - Create/delete a wandering grid", AccountStatus::GMAreas, command_grid) ||
 		command_add("guild", "Guild manipulation commands. Use argument help for more info.", AccountStatus::Steward, command_guild) ||
 		command_add("help", "[Search Criteria] - List available commands and their description, specify partial command as argument to search", AccountStatus::Player, command_help) ||
+		command_add("hero", "[list [all]|add|remove] [Class ID|Name|Abbreviation] - Hero-tab equivalent: list, add or remove a class on your target (or yourself); list all prints every class with its ID and abbreviation", AccountStatus::GMAdmin, command_multiclass) ||
 		command_add("hotfix", "[hotfix_name] - Reloads shared memory into a hotfix, equiv to load_shared_memory followed by apply_shared_memory", AccountStatus::GMImpossible, command_hotfix) ||
 		command_add("hp", "Refresh your HP bar from the server.", AccountStatus::Player, command_hp) ||
 		command_add("illusionblock", "Controls whether or not illusion effects will land on you when cast by other players or bots", AccountStatus::Guide, command_illusion_block) ||
@@ -173,12 +174,14 @@ int command_init(void)
 		command_add("housing", "Inspect and manage player housing plots", AccountStatus::GMAdmin, command_housing) ||
 		command_add("leaverealestate", "Leave a house interior and return to the neighborhood", AccountStatus::Player, command_leaverealestate) ||
 		command_add("logs", "Manage anything to do with logs", AccountStatus::GMImpossible, command_logs) ||
+		command_add("map", "[add|remove] [Zone Short Name|Expansion|all] - Unlock or remove waypoints for you or your target", AccountStatus::GMAdmin, command_map) ||
 		command_add("makepet", "[Pet Name] - Make a pet", AccountStatus::Guide, command_makepet) ||
 		command_add("memspell", "[Spell ID] [Spell Gem] - Memorize a Spell by ID to the specified Spell Gem for you or your target", AccountStatus::Guide, command_memspell) ||
 		command_add("merchantshop", "Closes or opens your target merchant's shop", AccountStatus::GMAdmin, command_merchantshop) ||
 		command_add("modifynpcstat", "[Stat] [Value] - Modifies an NPC's stats temporarily.", AccountStatus::GMLeadAdmin, command_modifynpcstat) ||
 		command_add("movechar", "[Character ID|Character Name] [Zone ID|Zone Short Name] - Move an offline character to the specified zone", AccountStatus::Guide, command_movechar) ||
 		command_add("movement", "Various movement commands", AccountStatus::GMMgmt, command_movement) ||
+		command_add("multiclass", "[list [all]|add|forceadd|remove] [Class ID|Name|Abbreviation] - List, add or remove classes of your target (or yourself); list all prints every class with its ID and abbreviation; forceadd ignores the class limit", AccountStatus::GMAdmin, command_multiclass) ||
 		command_add("myskills", "Show details about your current skill levels", AccountStatus::Player, command_myskills) ||
 		command_add("mysql", "[Help|Query] [SQL Query] - Mysql CLI, see 'Help' for options.", AccountStatus::GMImpossible, command_mysql) ||
 		command_add("mystats", "Show details about you or your pet", AccountStatus::Guide, command_mystats) ||
@@ -213,7 +216,7 @@ int command_init(void)
 		command_add("removeitem", "[Item ID] [Amount] - Removes the specified Item ID by Amount from you or your player target's inventory (Amount defaults to 1 if not used)", AccountStatus::GMAdmin, command_removeitem) ||
 		command_add("repop", "[Force] - Repop the zone with optional force repop", AccountStatus::GMAdmin, command_repop) ||
 		command_add("resetaa", "[aa|leadership] - Resets a player's AAs or Leadership AAs and refunds spent AAs (not Leadership AAs) to unspent, may disconnect player.", AccountStatus::GMMgmt, command_resetaa) ||
-		command_add("resetaa_timer", "[All|Timer ID] - Command to reset AA cooldown timers for you or your player target.", AccountStatus::GMMgmt, command_resetaa_timer) ||
+		command_add("resetaa_timer", "[All|AA ID] - Command to reset AA cooldown timers for you or your player target.", AccountStatus::GMMgmt, command_resetaa_timer) ||
 		command_add("resetdisc_timer", "[All|Timer ID] - Command to reset discipline timers.", AccountStatus::GMMgmt, command_resetdisc_timer) ||
 		command_add("revoke", "[Character Name] [0|1] - Revokes or unrevokes a player's ability to talk in OOC by name (0 = Unrevoke, 1 = Revoke)", AccountStatus::GMMgmt, command_revoke) ||
 		command_add("roambox", "[Remove|Set] [Box Size] [Delay (Milliseconds)] - Remove or set an NPC's roambox size and delay", AccountStatus::GMMgmt, command_roambox) ||
@@ -239,6 +242,7 @@ int command_init(void)
 		command_add("suspendmulti", "[Character Name One|Character Name Two|etc] [Days] [Reason] - Suspend multiple characters by name for specified number of days", AccountStatus::GMLeadAdmin, command_suspendmulti) ||
 		command_add("takeplatinum", "[Platinum] - Takes specified amount of platinum from you or your player target", AccountStatus::GMMgmt, command_takeplatinum) ||
 		command_add("task", "(subcommand) - Task system commands", AccountStatus::GMLeadAdmin, command_task) ||
+		command_add("taskcredit", "[task_id] [activity_id] [count] - Advance a task activity (probe helper)", AccountStatus::GMAdmin, command_taskcredit) ||
 		command_add("petname", "[newname] - Temporarily renames your pet. Leave name blank to restore the original name.", AccountStatus::GMAdmin, command_petname) ||
 		command_add("traindisc", "[level] - Trains all the disciplines usable by the target, up to level specified. (may freeze client for a few seconds)", AccountStatus::GMLeadAdmin, command_traindisc) ||
 		command_add("tim", "Toggle Improved Models", AccountStatus::Player, command_toggleimprovedmodels) ||
@@ -250,6 +254,15 @@ int command_init(void)
 		command_add("vault_merchant", "Open a merchant from the Nautilus Vault", AccountStatus::Player, command_vault_merchant) ||
 		command_add("vault_deposit_bagitem_specific", "Deposit the cursor item into a vault bag slot", AccountStatus::Player, command_vault_deposit_bagitem_specific) ||
 		command_add("vault_withdraw_bagitem", "Withdraw an item from a vault bag slot", AccountStatus::Player, command_vault_withdraw_bagitem) ||
+		command_add("craft_page", "Open a Craft Hoard page of the Nautilus Vault", AccountStatus::Player, command_craft_page) ||
+		command_add("craft_deposit", "Deposit the cursor item into the Craft Hoard", AccountStatus::Player, command_craft_deposit) ||
+		command_add("craft_withdraw", "Withdraw a stack from the Craft Hoard by item id", AccountStatus::Player, command_craft_withdraw) ||
+		command_add("tome_page", "Open the Tome Hoard tab of the Nautilus Vault", AccountStatus::Player, command_tome_page) ||
+		command_add("tome_deposit", "Deposit the cursor item into the Tome Hoard", AccountStatus::Player, command_tome_deposit) ||
+		command_add("tome_withdraw", "Withdraw a stack from the Tome Hoard by item id", AccountStatus::Player, command_tome_withdraw) ||
+		command_add("marry", "Marry two players (GM officiant). Usage: #marry <player_one> <player_two>, or target one player and name the other", AccountStatus::QuestTroupe, command_marry) ||
+		command_add("divorce", "[player_name] - Divorce yourself (or a targeted player, for staff). Requires three confirmations", AccountStatus::Player, command_divorce) ||
+		command_add("nmsloot_decide", "Apply a /nmsloot decision (offer_id action [pass_to])", AccountStatus::GMAdmin, command_nmsloot_decide) ||
 		command_add("undye", "Remove dye from all of your or your target's armor slots", AccountStatus::GMAdmin, command_undye) ||
 		command_add("unmemspell", "[Spell ID] - Unmemorize a Spell by ID for you or your target", AccountStatus::Guide, command_unmemspell) ||
 		command_add("unmemspells", " Unmemorize all spells for you or your target", AccountStatus::Guide, command_unmemspells) ||
@@ -475,31 +488,46 @@ int command_realdispatch(Client *c, std::string message, bool ignore_status)
 
 	const CommandRecord* current_command = commandlist[command];
 
-	bool is_subcommand            = false;
-	bool can_use_subcommand       = false;
-	bool found_subcommand_setting = false;
+	bool is_subcommand      = false;
+	bool can_use_subcommand = false;
 
 	const auto arguments = sep.argnum;
 
-	if (arguments) {
-		const std::string& sub_command = sep.arg[1];
+	// Access is gated against the command's canonical name. An alias-typed
+	// invocation (e.g. #fi for #find item) resolves to the parent command and
+	// the subcommand the alias stands for, so the subcommand access level is
+	// enforced exactly as it is for a directly typed subcommand.
+	std::string gate_command     = command;
+	std::string gate_sub_command = arguments > 1 ? sep.arg[1] : "";
+
+	if (const auto alias = commandaliases.find(command); alias != commandaliases.end() && alias->second != command) {
+		gate_command = alias->second;
+		gate_sub_command.clear();
 
 		for (const auto &e : command_subsettings) {
-			if (e.parent_command == command && e.sub_command == sub_command) {
-				can_use_subcommand       = c->Admin() >= static_cast<int16>(e.access_level);
-				is_subcommand            = true;
-				found_subcommand_setting = true;
+			if (e.parent_command != gate_command) {
+				continue;
+			}
+
+			for (const auto &a : Strings::Split(e.top_level_aliases, "|")) {
+				if (!a.empty() && a == command) {
+					gate_sub_command = e.sub_command;
+					break;
+				}
+			}
+
+			if (!gate_sub_command.empty()) {
 				break;
 			}
 		}
+	}
 
-		if (!found_subcommand_setting) {
-			for (const auto &e: command_subsettings) {
-				if (e.parent_command == command && e.sub_command == sub_command) {
-					can_use_subcommand = c->Admin() >= static_cast<int16>(e.access_level);
-					is_subcommand      = true;
-					break;
-				}
+	if (!gate_sub_command.empty()) {
+		for (const auto &e : command_subsettings) {
+			if (e.parent_command == gate_command && e.sub_command == gate_sub_command) {
+				can_use_subcommand = c->Admin() >= static_cast<int16>(e.access_level);
+				is_subcommand      = true;
+				break;
 			}
 		}
 	}

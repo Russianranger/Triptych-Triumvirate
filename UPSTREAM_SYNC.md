@@ -1,3 +1,27 @@
+# Upstream integration — December 3, 2026
+
+Integrated upstream `bdf5c71675e8f73d3a2a8d64052825b52269ba28` over fork
+`baa6d2659874fed4d2632ee7c5b17ab6f3ae0e2d`. Upstream re-rooted its history;
+this integration preserves both parent histories and imports its complete tree.
+
+Retained Android Lua includes, disabled client-version nagging/Bazaar relocation,
+and disabled UCS Discord forwarding/listener. The original x86 Detours and
+DirectX import libraries are retained byte-for-byte for the TRASC DLL compiler.
+Fork setup instructions are preserved in ANDROID_TRASC.md.
+
+New starvation death, NPC model weapon procs and Bazaar exile default off.
+The pet limit remains nine unless an existing rule explicitly chooses otherwise.
+The hunger/pet migrations preserve existing values. TRASC's matched upgrade
+also journals and restores every pre-existing rule value around migrations.
+The feature implementations and database target 536 remain available.
+
+Qualification is performed by the matched-release workflow in trasc-server-android:
+ARM64 binaries, real database upgrade, native offline bot creation, x86 client DLL,
+launcher regression, signed APK and content manifests. Source integration alone
+is not evidence of those builds or physical-device acceptance.
+
+---
+
 # Upstream sync — November 2, 2026
 
 Integrated all nine new upstream commits through

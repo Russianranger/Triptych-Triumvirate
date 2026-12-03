@@ -27,6 +27,17 @@
 namespace
 {
 
+// A shroud form is a temporary monster: its class, level, skills, kills and
+// loot are not the character's. Nothing done while wearing one may advance or
+// complete an achievement — the class-proficiency lines fired off the form's
+// class (a Warrior form completed Warrior/Bard/Rogue/Berserker Proficiency) and
+// paid out Triune of Fate and AA points (2026-11-14 exploit report). GMs keep
+// the escape hatch for testing and content verification.
+bool AchievementProgressAllowed(const Client &client)
+{
+	return !client.IsShrouded() || client.GetGM();
+}
+
 uint32_t ParseUInt32(const char *value)
 {
 	return value ? static_cast<uint32_t>(std::strtoul(value, nullptr, 10)) : 0;
@@ -1228,6 +1239,48 @@ bool ClientAchievementState::Reconcile()
 		succeeded =
 			ProcessEvent(EventType::OwnItem, 0, 0, 0, false) &&
 			succeeded;
+	}
+
+	// Kill counters are the durable fact behind NpcRaceKill criteria: seed each
+	// component with the highest matching counter. Criteria within a component
+	// are alternatives, and SetProgress is absolute, so this stays idempotent
+	// across logins instead of compounding like an incremental event would.
+	const auto &race_kill_criteria =
+		AchievementManager::Instance().Criteria(EventType::NpcRaceKill);
+	if (!race_kill_criteria.empty()) {
+		std::map<
+			std::tuple<uint32_t, uint8_t, uint32_t>,
+			uint32_t
+		> race_component_counts;
+		for (const auto *criterion : race_kill_criteria) {
+			const auto counter = m_client.kill_counters.find(
+				static_cast<int>(criterion->target_id)
+			);
+			if (counter == m_client.kill_counters.end() || counter->second <= 0) {
+				continue;
+			}
+			auto &slot = race_component_counts[{
+				criterion->achievement_id,
+				criterion->component_type,
+				criterion->component_id
+			}];
+			slot = std::max<uint32_t>(
+				slot,
+				static_cast<uint32_t>(counter->second)
+			);
+		}
+		for (const auto &[component_key, count] : race_component_counts) {
+			succeeded =
+				SetProgress(
+					std::get<0>(component_key),
+					std::get<1>(component_key),
+					std::get<2>(component_key),
+					count,
+					false,
+					false
+				) &&
+				succeeded;
+		}
 	}
 
 	for (const auto achievement_id : dependencies) {
@@ -3209,7 +3262,9 @@ void Client::ProcessAchievementRewards()
 	m_achievement_state->ProcessPendingNotifications();
 
 	const auto periodic_ownership_due =
-		Connected() && m_achievement_ownership_reconcile_timer.Check();
+		AchievementProgressAllowed(*this) &&
+		Connected() &&
+		m_achievement_ownership_reconcile_timer.Check();
 	const auto foreground_work_pending =
 		m_achievement_inventory_update_pending ||
 		!m_deferred_achievement_state_updates.empty();
@@ -3252,7 +3307,8 @@ void Client::ProcessPendingAchievementStateUpdates()
 		!m_achievement_pending_state_updates ||
 		!m_achievement_state ||
 		ShouldDeferAchievementStateUpdate() ||
-		!RuleB(Achievements, EnableAchievements)
+		!RuleB(Achievements, EnableAchievements) ||
+		!AchievementProgressAllowed(*this)
 	) {
 		return;
 	}
@@ -3359,6 +3415,11 @@ RewardSelectionDeliveryResult Client::ClaimAchievementReward(
 	uint32 selected_option_id
 )
 {
+	// No achievement economy inside a shroud form: even a legitimately earned,
+	// still-pending reward waits until the character is itself again.
+	if (!AchievementProgressAllowed(*this)) {
+		return RewardSelectionDeliveryResult::RetryableFailure;
+	}
 	return m_achievement_state
 		? m_achievement_state->ClaimReward(
 			pending_reward_id,
@@ -3390,6 +3451,11 @@ bool Client::FlushAchievementInventoryUpdate()
 {
 	if (!m_achievement_state || m_achievement_inventory_transaction_depth) {
 		return false;
+	}
+
+	if (!AchievementProgressAllowed(*this)) {
+		m_achievement_inventory_update_pending = false;
+		return true;
 	}
 
 	if (m_achievement_inventory_update_pending) {
@@ -3471,6 +3537,9 @@ void Client::UpdateAchievementForKill(
 	uint32 zone_id
 )
 {
+	if (!AchievementProgressAllowed(*this)) {
+		return;
+	}
 	if (ShouldDeferAchievementStateUpdate()) {
 		QueueAchievementStateUpdate({
 			DeferredAchievementStateUpdateType::Kill,
@@ -3497,6 +3566,9 @@ void Client::UpdateAchievementForKill(
 
 void Client::UpdateAchievementForLevel(uint32 level)
 {
+	if (!AchievementProgressAllowed(*this)) {
+		return;
+	}
 	if (ShouldDeferAchievementStateUpdate()) {
 		QueueAchievementStateUpdate({DeferredAchievementStateUpdateType::Level, level});
 		return;
@@ -3513,6 +3585,9 @@ void Client::UpdateAchievementForLevel(uint32 level)
 
 void Client::UpdateAchievementForTask(uint32 task_id)
 {
+	if (!AchievementProgressAllowed(*this)) {
+		return;
+	}
 	if (ShouldDeferAchievementStateUpdate()) {
 		QueueAchievementStateUpdate({DeferredAchievementStateUpdateType::Task, task_id});
 		return;
@@ -3525,6 +3600,9 @@ void Client::UpdateAchievementForTask(uint32 task_id)
 
 void Client::UpdateAchievementForZone(uint32 zone_id)
 {
+	if (!AchievementProgressAllowed(*this)) {
+		return;
+	}
 	if (ShouldDeferAchievementStateUpdate()) {
 		QueueAchievementStateUpdate({DeferredAchievementStateUpdateType::Zone, zone_id});
 		return;
@@ -3537,6 +3615,9 @@ void Client::UpdateAchievementForZone(uint32 zone_id)
 
 void Client::UpdateAchievementForLoot(uint32 item_id, uint32 quantity)
 {
+	if (!AchievementProgressAllowed(*this)) {
+		return;
+	}
 	if (ShouldDeferAchievementStateUpdate()) {
 		QueueAchievementStateUpdate({
 			DeferredAchievementStateUpdateType::Loot,
@@ -3599,6 +3680,9 @@ void Client::EndAchievementInventoryTransaction(bool committed)
 
 void Client::UpdateAchievementForTradeskill(uint32 recipe_id)
 {
+	if (!AchievementProgressAllowed(*this)) {
+		return;
+	}
 	if (ShouldDeferAchievementStateUpdate()) {
 		QueueAchievementStateUpdate({DeferredAchievementStateUpdateType::Tradeskill, recipe_id});
 		return;
@@ -3611,6 +3695,9 @@ void Client::UpdateAchievementForTradeskill(uint32 recipe_id)
 
 void Client::UpdateAchievementForSkill(uint32 skill_id, uint32 value)
 {
+	if (!AchievementProgressAllowed(*this)) {
+		return;
+	}
 	if (ShouldDeferAchievementStateUpdate()) {
 		QueueAchievementStateUpdate({
 			DeferredAchievementStateUpdateType::Skill,
@@ -3636,6 +3723,9 @@ void Client::UpdateAchievementForSkill(uint32 skill_id, uint32 value)
 
 void Client::UpdateAchievementForAA(uint32 spent_points)
 {
+	if (!AchievementProgressAllowed(*this)) {
+		return;
+	}
 	if (ShouldDeferAchievementStateUpdate()) {
 		QueueAchievementStateUpdate({
 			DeferredAchievementStateUpdateType::AlternateAdvancement,
@@ -3681,6 +3771,9 @@ bool Client::SetAchievementProgress(
 	bool additive
 )
 {
+	if (!AchievementProgressAllowed(*this)) {
+		return false;
+	}
 	if (
 		component_type > 2 ||
 		!AchievementManager::Instance().FindDefinitionIndex(achievement_id) ||
@@ -3717,6 +3810,9 @@ bool Client::SetAchievementProgress(
 
 bool Client::CompleteAchievement(uint32 achievement_id)
 {
+	if (!AchievementProgressAllowed(*this)) {
+		return false;
+	}
 	if (!AchievementManager::Instance().FindDefinitionIndex(achievement_id)) {
 		return false;
 	}

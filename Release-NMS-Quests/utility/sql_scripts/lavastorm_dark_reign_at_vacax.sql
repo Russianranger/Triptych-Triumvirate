@@ -14,7 +14,7 @@
 --  Part 2: move the v0 Wayfarers' Mercenaries, and Wendel_Skyreach with them,
 --          to the 1392, 1003, 129 spot.
 --
---  Ground verified against the PLAYER map (C:\Games\EQTriune\maps\lavastorm.txt,
+--  Ground verified against the PLAYER map (<client-root>\maps\lavastorm.txt,
 --  whose coordinates are the negative of server coords):
 --    * Dark Reign pocket: walkable strip x 920-990, y -450..-350, ground z
 --      0.18..5.79. Every position below sits on real map vertices; the camp's

@@ -310,7 +310,7 @@ file**:
 
 **This install does not have the file.** `RealEstateDefs.txt`, `RealEstateDefRel.txt`,
 `RealEstate.txt` and `RealEstateCosts.txt` are all absent from the client directory, and a
-recursive search of `C:\Games`, `C:\EQS` and the user profile found no copy. The names are
+recursive search of `<client-root>`, `<dev-tree>` and the user profile found no copy. The names are
 referenced by the client at 0xA100B8, 0xA100CC, 0xA1042C and 0xA10418; they ship with a Live
 install and are not part of an EQEmu server.
 

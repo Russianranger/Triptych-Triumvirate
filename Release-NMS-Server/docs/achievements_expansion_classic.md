@@ -72,7 +72,7 @@ deferral reasons: `docs/achievements_expansion_classic_deferred.csv`.
 The imported definition set is loaded into `peq` out of band; the migration
 chain does not create it. A fresh restore needs, before this batch is
 meaningful: the client resource snapshot
-(`C:/games/EQTriune/Resources/Achievements`, sha256 prefixes:
+(`<client-root>/Resources/Achievements`, sha256 prefixes:
 AchievementsClient `586bbacd721bb4aa`, AchievementComponentsClient
 `a5c0410014cbbf44`, AchievementCategories `781086ad569cbc16`,
 AchievementCategoryAssociationsClient `d2888dcee5208484`,
