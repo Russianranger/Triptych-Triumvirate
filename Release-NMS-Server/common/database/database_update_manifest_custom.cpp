@@ -21095,7 +21095,7 @@ ON DUPLICATE KEY UPDATE
 	// (33295) - reward_method 2 because both scripts pay/complete quest-side, bucket-guarded.
 	// Also repairs the three research combines: PEQ shipped 938046/938047 both making 33296 from
 	// 3x the same scrap (32731) and no recipes at all for 33297/33298; rewritten to the scraps'
-	// lore words (938046: 32731-33 -> 33296, 938047: 32734-37 -> 33297, new 938048: 32738-40 ->
+	// lore words (938046: 32731-33 -> 33296, 938047: 32734-37 -> 33297, 3093617 (shared with v530): 32738-40 ->
 	// 33298). 938039 (5 pages -> 33295) was already correct.
 	// Twin content of utils/sql/20261013_dodh_corathus_chain.sql (keep in sync).
 	// Rollback = utils/sql/20261013_dodh_corathus_chain_rollback.sql.
@@ -21166,15 +21166,15 @@ INSERT INTO `tradeskill_recipe`
   (`id`,`name`,`tradeskill`,`skillneeded`,`trivial`,`nofail`,`replace_container`,
    `quest`,`enabled`,`min_expansion`,`max_expansion`)
 VALUES
-  (938048, 'Tattered Mechanoinstruction', 58, 0, 15, 1, 0, 0, 1, -1, -1);
+  (3093617, 'Tattered Mechanoinstruction', 58, 0, 15, 1, 0, 0, 1, -1, -1);
 
 INSERT INTO `tradeskill_recipe_entries`
   (`recipe_id`,`item_id`,`successcount`,`failcount`,`componentcount`,`salvagecount`,`iscontainer`)
 VALUES
-  (938048, 32738, 0, 0, 1, 0, 0),
-  (938048, 32739, 0, 0, 1, 0, 0),
-  (938048, 32740, 0, 0, 1, 0, 0),
-  (938048, 33298, 1, 0, 0, 0, 0);
+  (3093617, 32738, 0, 0, 1, 0, 0),
+  (3093617, 32739, 0, 0, 1, 0, 0),
+  (3093617, 32740, 0, 0, 1, 0, 0),
+  (3093617, 33298, 1, 0, 0, 0, 0);
 )DODHCHAIN154",
 		.content_schema_update = false,
 	},
