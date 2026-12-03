@@ -28,6 +28,7 @@
 #include "../common/shroud/wire.h"
 
 #include <fmt/format.h>
+#include <exception>
 #include <memory>
 
 #include <cstring>
@@ -1366,17 +1367,20 @@ static void SendShroudInventoryViewInner(Client *c, std::vector<std::unique_ptr<
 // misses the form-inventory packet.
 // Logging lives in its own function: an SEH function may construct no
 // unwinding objects anywhere (C2712).
+#if defined(_WIN32) && defined(_MSC_VER)
 static void SendShroudInventoryViewFaulted(unsigned long long code)
 {
 	LogF(Logs::General, Logs::Crash, "Shroud inventory view faulted (code [0x{:X}]); the form-inventory packet was skipped",
 		code);
 }
+#endif
 
 void Client::SendShroudInventoryView()
 {
 	// The packet references these instances, so rebuild the list per view.
 	m_shroud_inventory_view.clear();
 
+#if defined(_WIN32) && defined(_MSC_VER)
 	// The handler scope may not construct objects (C2712), so the code is
 	// captured in the filter expression and logged after the SEH frame.
 	DWORD seh_code = 0;
@@ -1388,6 +1392,16 @@ void Client::SendShroudInventoryView()
 	if (seh_code) {
 		SendShroudInventoryViewFaulted(seh_code);
 	}
+#else
+	// POSIX has no MSVC SEH. Retain the owned ItemInstances above for packet
+	// serialization; handle ordinary C++ failures without pretending that a
+	// catch handler can recover a hardware fault.
+	try {
+		SendShroudInventoryViewInner(this, m_shroud_inventory_view);
+	} catch (const std::exception &error) {
+		LogF(Logs::General, Logs::Crash, "Shroud inventory view skipped: {}", error.what());
+	}
+#endif
 }
 
 void Client::SendShroudZoneInState()
