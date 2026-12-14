@@ -18,8 +18,8 @@ function event_enter(e)
 end
 
 function event_timer(e)
-	if (e.timer=="ranger_epic_depop") then
-		eq.stop_timer("ranger_epic_depop");
+	if (e.timer=="druid_epic_depop") then
+		eq.stop_timer("druid_epic_depop");
 		eq.depop_all(336214); 
 	end
 end
