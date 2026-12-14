@@ -1,6 +1,11 @@
 @echo off
 cd /d "%~dp0Release-NMS-Server"
-"C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" --build Build --config Release
+REM Fork fix (FORK_FIXES.md): find CMake instead of assuming the VS 2026 ("18")
+REM install path. Tries VS 2026, then VS 2022 (the README toolchain), then PATH.
+set "CMAKE_EXE=%ProgramFiles%\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+if not exist "%CMAKE_EXE%" set "CMAKE_EXE=%ProgramFiles%\Microsoft Visual Studio\2022\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+if not exist "%CMAKE_EXE%" set "CMAKE_EXE=cmake"
+"%CMAKE_EXE%" --build Build --config Release
 if errorlevel 1 exit /b 1
 
 REM The zone/world processes read patch_RoF2.conf from the directory they run in, not
