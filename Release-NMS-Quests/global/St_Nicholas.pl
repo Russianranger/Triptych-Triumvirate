@@ -33,7 +33,7 @@ sub EVENT_TIMER {
 			Give_Gifts();
 		}
 		else {
-			quest::ze("St. Nicholas says, 'Okay kids, I have deliveries to make all over Norrath.  Up the chimney I go!'");
+			quest::ze(0, "St. Nicholas says, 'Okay kids, I have deliveries to make all over Norrath.  Up the chimney I go!'");
 			quest::stoptimer("client_check");
 			quest::stoptimer("deliver_gifts");
 			quest::stoptimer("roam");
