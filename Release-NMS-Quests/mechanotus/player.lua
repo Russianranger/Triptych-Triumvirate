@@ -16,23 +16,23 @@ function event_click_door(e)
 	end
 
 	-- key already on the keyring: just go in
-	if e.other:KeyRingCheck(prog.ITEM.key_configurable) then
-		e.other:MovePC(437, MANSION_IN.x, MANSION_IN.y, MANSION_IN.z, MANSION_IN.h)
+	if e.self:KeyRingCheck(prog.ITEM.key_configurable) then
+		e.self:MovePC(437, MANSION_IN.x, MANSION_IN.y, MANSION_IN.z, MANSION_IN.h)
 		return
 	end
 
 	-- carrying the unconfigured key: report alignment, admit at 8/8
-	if e.other:CountItem(prog.ITEM.key_configurable) > 0 then
-		local teeth, tooth, _ = prog.lock_load(e.other)
+	if e.self:CountItem(prog.ITEM.key_configurable) > 0 then
+		local teeth, tooth, _ = prog.lock_load(e.self)
 		local aligned = prog.lock_aligned(teeth)
 		if aligned >= 8 then
-			e.other:KeyRingAdd(prog.ITEM.key_configurable)
-			e.other:Message(15, "All eight teeth align. With a satisfying "
+			e.self:KeyRingAdd(prog.ITEM.key_configurable)
+			e.self:Message(15, "All eight teeth align. With a satisfying "
 				.. "clunk the great door recognizes your key -- it is "
 				.. "yours forever.")
-			e.other:MovePC(437, MANSION_IN.x, MANSION_IN.y, MANSION_IN.z, MANSION_IN.h)
+			e.self:MovePC(437, MANSION_IN.x, MANSION_IN.y, MANSION_IN.z, MANSION_IN.h)
 		else
-			e.other:Message(15, string.format(
+			e.self:Message(15, string.format(
 				"The great clockwork door hums as you press the key "
 				.. "against it. %d of the eight teeth appear properly "
 				.. "aligned. (You are adjusting the %s tooth.)", aligned,
@@ -43,7 +43,7 @@ function event_click_door(e)
 	end
 
 	-- no key at all
-	e.other:Message(13, "The door is sealed by a clockwork lock with "
+	e.self:Message(13, "The door is sealed by a clockwork lock with "
 		.. "eight movable teeth. It wants a very particular key.")
 end
 
