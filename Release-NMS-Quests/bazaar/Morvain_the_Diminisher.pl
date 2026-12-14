@@ -25,6 +25,32 @@ sub get_item_tier_info {
     return (-1, $item_id);
 }
 
+# Fork fix (FORK_FIXES.md): Client::CheckLoreConflict is not exported to Perl,
+# so calling it killed EVENT_ITEM and every downgrade failed. Same rule here:
+# only lore items conflict; LoreGroup -1 means "this exact item" and a positive
+# LoreGroup means "any item in that group".
+sub _lore_conflict {
+    my ($c, $item_id) = @_;
+    return 0 unless quest::getitemstat($item_id, "loreflag");
+    my $group = quest::getitemstat($item_id, "loregroup");
+    return 0 if $group == 0;
+    return plugin::check_hasitem_exact($c, $item_id) ? 1 : 0 if $group == -1;
+    my @slots = (
+        quest::getinventoryslotid("possessions.begin")..quest::getinventoryslotid("possessions.end"),
+        quest::getinventoryslotid("generalbags.begin")..quest::getinventoryslotid("generalbags.end"),
+        quest::getinventoryslotid("bank.begin")..quest::getinventoryslotid("bank.end"),
+        quest::getinventoryslotid("bankbags.begin")..quest::getinventoryslotid("bankbags.end"),
+        quest::getinventoryslotid("cursor"),
+        quest::getinventoryslotid("cursorbag.begin")..quest::getinventoryslotid("cursorbag.end"),
+    );
+    foreach my $slot (@slots) {
+        next unless $c->GetItemAt($slot);
+        my $id = $c->GetItemIDAt($slot);
+        return 1 if $id > 0 && quest::getitemstat($id, "loregroup") == $group;
+    }
+    return 0;
+}
+
 sub EVENT_SAY {
     if ($text =~ /hail/i) {
         plugin::Whisper(
@@ -59,7 +85,7 @@ sub EVENT_ITEM {
         return;
     }
 
-    if ($client->CheckLoreConflict($base_id)) {
+    if (_lore_conflict($client, $base_id)) {
         plugin::Whisper("I will not do this. You already possess the base item and this would create a lore problem.");
         plugin::return_items(\%itemcount);
         return;
