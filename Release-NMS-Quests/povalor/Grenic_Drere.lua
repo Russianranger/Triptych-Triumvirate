@@ -41,17 +41,29 @@ function event_trade(e)
 	if item_lib.check_turn_in(e.trade, {item1 = 29281, item2 = 29292, item3 = 29293, item4 = 29294}) then
 		e.self:Say("Hmm, this is minor vindication, but vindication nonetheless. I will never again fight with my old compatriots, but now I know the punishment of those responsible for my exile is fitting for their crime. We did have an agreement, and while stripped of my rank I still have my honor. This ring is what all Soldiers of Marr wear, it serves no use for me any longer, it is yours now.")
 
+		-- The ring goes to the hand-in player's group, or to the player alone when
+		-- solo (solo hand-ins used to get nothing), together with the alternate
+		-- access flag the Plane of Valor door checks (nothing set it before).
+		-- GetMember returns a Mob, so cast before calling Client methods.
+		local recipients = {}
 		if e.other:IsGrouped() then
 			local group = e.other:GetGroup()
-			if group ~= nil then
-				local member_count = group:GroupCount()
-				for i = 0, member_count - 1 do
+			if group ~= nil and group.valid then
+				for i = 0, group:GroupCount() - 1 do
 					local member = group:GetMember(i)
-					if member ~= nil and member:IsClient() then
-						member:SummonItem(29214) -- Item: Ring of Marr
+					if member ~= nil and member.valid and member:IsClient() then
+						table.insert(recipients, member:CastToClient())
 					end
 				end
 			end
+		end
+		if #recipients == 0 then
+			recipients = { e.other }
+		end
+		for _, client in ipairs(recipients) do
+			client:SummonItem(29214) -- Item: Ring of Marr
+			client:SetAccountBucket("pop.alt.hohonora", "1")
+			client:Message(MT.LightBlue, "You receive a character flag!")
 		end
 	end
 
