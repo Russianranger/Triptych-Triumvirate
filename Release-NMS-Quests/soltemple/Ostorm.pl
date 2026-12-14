@@ -4,11 +4,11 @@
 
 sub EVENT_SAY {
   if($text=~/hail/i) {
-    quest::say("I am Ostorm of the Temple of Solusek Ro, guardian of the sacred crystal of Kintaz.  Be wary and keep your distance, lest the proximity of the crystal [" . quest::saylink("Why would anyone make a crystal that steals memories?", false, "steal") . "] your [" . quest::saylink("I came here to see if someone can steal my memories.", false, "memories") . "].");
+    quest::say("I am Ostorm of the Temple of Solusek Ro, guardian of the sacred crystal of Kintaz.  Be wary and keep your distance, lest the proximity of the crystal [" . quest::saylink("Why would anyone make a crystal that steals memories?", 0, "steal") . "] your [" . quest::saylink("I came here to see if someone can steal my memories.", 0, "memories") . "].");
     return;  
   }
   if($text=~/steal/i && $text=~/memories/i) {
-    quest::say("It is the nature of the crystal of Kintaz to steal the memories of those around it. Only I am safe, and then only because of the strong wardings placed on me by Solusek Ro himself. Are you interested in [" . quest::saylink("I may be interested in losing memories.", false, "losing") . "] any [" . quest::saylink("To some, losing memories is a relief.", false, "memories") . "]?");
+    quest::say("It is the nature of the crystal of Kintaz to steal the memories of those around it. Only I am safe, and then only because of the strong wardings placed on me by Solusek Ro himself. Are you interested in [" . quest::saylink("I may be interested in losing memories.", 0, "losing") . "] any [" . quest::saylink("To some, losing memories is a relief.", 0, "memories") . "]?");
     return;  
   }
   if($text=~/losing/i && $text=~/memories/i) {

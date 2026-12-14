@@ -7,7 +7,7 @@ sub EVENT_SAY {
     return;
   }
   if($text=~/new writings/i) {
-    quest::say("There have been tales of new writings being found in some of the ancient ruins that abound outside of this outpost. These writings will be very valuable to my church. The sooner I can return with the writings, the sooner the Tribunal can put the teachings to work. I am always in need of aides so if [" . quest::saylink("I want to help", false, "you want to help") . "], just say so.");
+    quest::say("There have been tales of new writings being found in some of the ancient ruins that abound outside of this outpost. These writings will be very valuable to my church. The sooner I can return with the writings, the sooner the Tribunal can put the teachings to work. I am always in need of aides so if [" . quest::saylink("I want to help", 0, "you want to help") . "], just say so.");
     return;
   }
   if($text=~/want to help/i) {

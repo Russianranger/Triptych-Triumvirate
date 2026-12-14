@@ -5,7 +5,7 @@ sub EVENT_SAY {
     return;
   }
   if($text=~/magical scrolls/i){
-    quest::say("Is your hearing failing you!? Unless you [" . quest::saylink("I have something you need", false, "have something I need") . "]. be gone!");
+    quest::say("Is your hearing failing you!? Unless you [" . quest::saylink("I have something you need", 0, "have something I need") . "]. be gone!");
     return;
   }
   if($text=~/have something you need/i){
