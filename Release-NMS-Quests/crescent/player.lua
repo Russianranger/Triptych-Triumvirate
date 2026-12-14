@@ -16,7 +16,7 @@ end
 -- Becoming a Hero: credit a completed seed cast only; native task completion
 -- owns rewards. Shimmering Parchment (spell 8699) seeds task 3039603.
 local function becoming_hero_seed_cast(e)
-	if e.spell_id ~= 8699 then return end
+	if e.spell:ID() ~= 8699 then return end -- EVENT_CAST passes e.spell, not e.spell_id
 	if not e.self:IsTaskActivityActive(3039603, 0) then return end
 	local seed_slot = -1
 	for slot = 23, 32 do
@@ -80,7 +80,7 @@ end
 -- casting dispatcher in this core. Credit the actual completed cast only.
 function event_cast(e)
 	becoming_hero_seed_cast(e)
-	if e.spell_id == 8691 and e.self:IsTaskActivityActive(6020, 1) and e.self:CountItem(84220) > 0 then
+	if e.spell:ID() == 8691 and e.self:IsTaskActivityActive(6020, 1) and e.self:CountItem(84220) > 0 then
 		e.self:UpdateTaskActivity(6020, 1, 1)
 	end
 end
