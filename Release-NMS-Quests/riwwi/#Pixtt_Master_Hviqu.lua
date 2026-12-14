@@ -1,5 +1,10 @@
 function event_spawn(e)
 	eq.set_next_hp_event(40);
+	--ikaav mods (merged here: a second event_spawn further down replaced this one,
+	--so the 40% enrage event was never set)
+	e.self:ModSkillDmgTaken(1, -15); -- 1h slashing
+	e.self:ModSkillDmgTaken(3, -15); -- 2h slashing
+	e.self:ModSkillDmgTaken(7, 15); -- archery
 end
 
 function event_hp(e)
@@ -37,10 +42,3 @@ function event_timer(e)
 	end
 end
 
---ikaav mods
-
-function event_spawn(e)
-e.self:ModSkillDmgTaken(1, -15); -- 1h slashing
-e.self:ModSkillDmgTaken(3, -15); -- 2h slashing
-e.self:ModSkillDmgTaken(7, 15); -- archery
-end
