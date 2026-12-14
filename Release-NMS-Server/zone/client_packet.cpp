@@ -4121,8 +4121,33 @@ void Client::Handle_OP_AugmentItem(const EQApplicationPacket *app)
 						break;
 					}
 
+					// Fork fix (FORK_FIXES.md): this compared IsAugmentSlotAvailable()'s bool
+					// with -1, so the server never rejected an augment of the wrong type.
+					// Check type, visibility and socket index the way IsAugmentSlotAvailable
+					// does, minus its "socket is empty" test, so swapping an augment into a
+					// filled socket keeps working as it does today.
+					const EQ::ItemData *aug_target = tobe_auged->GetItem();
+					const uint32       aug_index  = in_augment->augment_index;
+					const int          aug_type   = new_aug->GetAugmentType();
+					const bool         aug_fits   = (
+						aug_target &&
+						aug_target->IsClassCommon() &&
+						aug_index < EQ::invaug::SOCKET_COUNT &&
+						(
+							aug_type == -1 ||
+							(
+								aug_target->AugSlotType[aug_index] &&
+								((1 << (aug_target->AugSlotType[aug_index] - 1)) & aug_type)
+							)
+						) &&
+						(
+							RuleB(Items, AugmentItemAllowInvisibleAugments) ||
+							aug_target->AugSlotVisible[aug_index]
+						)
+					);
+
 					if (
-						((tobe_auged->IsAugmentSlotAvailable(new_aug->GetAugmentType(), in_augment->augment_index)) != -1) &&
+						aug_fits &&
 						tobe_auged->AvailableWearSlot(new_aug->GetItem()->Slots)
 					) {
 						old_aug = tobe_auged->RemoveAugment(in_augment->augment_index);
