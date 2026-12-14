@@ -135,7 +135,7 @@ function Mayong_Timer(e)
 			local solusek = eq.get_entity_list():GetNPCByNPCTypeID(SOLUSEK);
 			if solusek ~= nil and math.abs(solusek:GetHPRatio() - pct) > 8 then
 				local healthier = solusek:GetHPRatio() > pct and solusek or e.self;
-				healthier:SetATK(healthier:GetATK() + 25);
+				healthier:ModifyNPCStat("atk", tostring(healthier:GetNPCStat("atk") + 25)); -- Lua has no SetATK
 				healthier:Emote("draws strength from its waning rival!");
 			end
 		end
@@ -152,7 +152,7 @@ function Solusek_Combat(e)
 			-- cannot be fought until Mayong has fallen once
 			e.self:Heal();
 			if e.other ~= nil then
-				e.self:RemoveFromHateList(e.other);
+				e.self:WipeHateList(); -- was RemoveFromHateList(e.other), which Lua does not bind
 			end
 			e.self:Say("You face the god of fire before his time. Your audacity is noted.");
 			return;

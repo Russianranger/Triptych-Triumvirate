@@ -148,7 +148,7 @@ function Guardian_Death(e)
 	local astire = eq.get_entity_list():GetNPCByNPCTypeID(ASTIRE);
 	if astire ~= nil and astire:IsEngaged() then
 		-- the fallen Guardian's mitigation passes to Astire
-		astire:SetATK(astire:GetATK() + 50);
+		astire:ModifyNPCStat("atk", tostring(astire:GetNPCStat("atk") + 50)); -- Lua has no SetATK
 		astire:Emote("absorbs its guardian's power, its hide hardening!");
 	end
 end

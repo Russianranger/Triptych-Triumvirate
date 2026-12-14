@@ -22,7 +22,7 @@ end
 
 function event_timer(e)
   if e.timer == "aim" then
-    e.self:ZoneEmote(15, "Tallon Zek takes aim on this area - MOVE!")
+    eq.zone_emote(15, "Tallon Zek takes aim on this area - MOVE!") -- was e.self:ZoneEmote (not bound)
   end
 end
 

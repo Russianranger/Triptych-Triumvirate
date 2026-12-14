@@ -68,7 +68,7 @@ function event_hp(e)
     if challengers[c:CharacterID()] then
       yielded = true
       e.self:SetInvul(true)
-      e.self:WipeHate()
+      e.self:WipeHateList()
       e.self:SetSpecialAbility(SpecialAbility.immune_aggro, 1)
       e.self:SetSpecialAbility(SpecialAbility.immune_aggro_on, 1)
       e.self:Emote("raises both hands, grinning, blood and sparks everywhere. 'ENOUGH! The tenth part is reached - and you stand in the after.'")

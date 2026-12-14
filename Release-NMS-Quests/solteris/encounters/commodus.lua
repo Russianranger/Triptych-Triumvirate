@@ -140,7 +140,7 @@ function Commodus_Combat(e)
 		if #live_aspects() > 0 then
 			e.self:Heal();
 			if e.other ~= nil then
-				e.self:RemoveFromHateList(e.other);
+				e.self:WipeHateList(); -- was RemoveFromHateList(e.other), which Lua does not bind
 			end
 			e.self:Say("My Aspects are not yet finished with you.");
 			return;

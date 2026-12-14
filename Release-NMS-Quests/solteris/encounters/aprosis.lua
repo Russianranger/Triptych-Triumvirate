@@ -114,7 +114,7 @@ function Aprosis_Combat(e)
 			-- cannot be fought before Lochmaul falls; shed hate
 			e.self:Heal();
 			if e.other ~= nil then
-				e.self:RemoveFromHateList(e.other);
+				e.self:WipeHateList(); -- was RemoveFromHateList(e.other), which Lua does not bind
 			end
 			e.self:Say("Your quarrel is with my servant, mortal.");
 		else
