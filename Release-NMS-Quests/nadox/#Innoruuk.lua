@@ -6,7 +6,10 @@ function event_spawn(e)
 end
 
 function event_death_complete(e)
-    if killer and math.random(1, 100) == 1 then
+    -- `killer` was never defined; credit the killer (or a pet's owner) if a client
+    local killer = e.other
+    if killer ~= nil and killer.valid and killer:IsPet() then killer = killer:GetOwner() end
+    if killer ~= nil and killer.valid and killer:IsClient() and math.random(1, 100) == 1 then
         killer:CastToClient():SetBucket('flag-semaphore', '204')
         killer:Signal(100)
     end

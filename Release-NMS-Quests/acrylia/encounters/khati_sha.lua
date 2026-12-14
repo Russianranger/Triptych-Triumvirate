@@ -597,7 +597,7 @@ end
 function evt_resan_say(e)
 	if kr_event_started and kr_event_failed then
 		e.self:Emote("stares back at you with cold and empty eyes.")
-	elseif started then
+	elseif kr_event_started then
 		kr_EventDialogue(e);
 	elseif kr_GuardCheck(e) and e.message:findi("hail") then
 		e.self:Say("I have an urgent matter I need your assistance with, however I cannot speak with the sanctum guardians this close.");
