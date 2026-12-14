@@ -14,6 +14,7 @@ local function reset(e)
   e.self:SetInvul(false)
   e.self:SetSpecialAbility(SpecialAbility.immune_aggro, 0)
   e.self:SetSpecialAbility(SpecialAbility.immune_aggro_on, 0)
+  eq.set_next_hp_event(10) -- event_hp only fires once armed
 end
 
 function event_spawn(e)
@@ -60,18 +61,31 @@ function event_trade(e)
   end
 end
 
+function event_combat(e)
+  -- the HP event fires once; arm it again for each new attempt
+  if e.joined and not yielded then
+    eq.set_next_hp_event(10)
+  end
+end
+
 function event_hp(e)
-  if yielded then return end
-  if not e.other or not e.other:IsClient() then return end
-  if e.hp <= 10 then
-    local c = e.other:CastToClient()
-    if challengers[c:CharacterID()] then
-      yielded = true
-      e.self:SetInvul(true)
-      e.self:WipeHateList()
-      e.self:SetSpecialAbility(SpecialAbility.immune_aggro, 1)
-      e.self:SetSpecialAbility(SpecialAbility.immune_aggro_on, 1)
-      e.self:Emote("raises both hands, grinning, blood and sparks everywhere. 'ENOUGH! The tenth part is reached - and you stand in the after.'")
+  -- EVENT_HP carries only hp_event (no attacker), so look for a challenger
+  -- (someone who handed in Edmuund's message) on the hate list instead.
+  if yielded or e.hp_event ~= 10 then return end
+  local challenger_engaged = false
+  for entry in e.self:GetHateList().entries do
+    local m = entry.ent
+    if m.valid and m:IsClient() and challengers[m:CastToClient():CharacterID()] then
+      challenger_engaged = true
+      break
     end
+  end
+  if challenger_engaged then
+    yielded = true
+    e.self:SetInvul(true)
+    e.self:WipeHateList()
+    e.self:SetSpecialAbility(SpecialAbility.immune_aggro, 1)
+    e.self:SetSpecialAbility(SpecialAbility.immune_aggro_on, 1)
+    e.self:Emote("raises both hands, grinning, blood and sparks everywhere. 'ENOUGH! The tenth part is reached - and you stand in the after.'")
   end
 end
