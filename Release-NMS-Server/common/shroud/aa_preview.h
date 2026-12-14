@@ -77,6 +77,7 @@ std::vector<PreviewAbility> SelectionAbilities(const Template& form, GetRank get
   if (!range.valid) throw std::invalid_argument("invalid shroud preview rank");
   if (!seen.insert(rank->base_ability->id).second) continue;
   const auto* display = rank->base_ability->first;
+  if (!display) continue; // an ability with no ranks loaded has nothing to show
   const auto* candidate = display;
   for (int i = 0; candidate && i < range.maximum; ++i, candidate = candidate->next)
    if (free.count(candidate->id)) display = candidate;
