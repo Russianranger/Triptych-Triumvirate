@@ -97,8 +97,8 @@ function Aspect_Timer(e)
 			local gain = aspects[math.random(1, #aspects)];
 			local lose = aspects[math.random(1, #aspects)];
 			if gain:GetID() ~= lose:GetID() then
-				gain:Heal(math.floor(gain:GetMaxHP() * 0.05));
-				lose:Damage(math.floor(lose:GetMaxHP() * 0.05), 0, lose);
+				gain:HealDamage(math.floor(gain:GetMaxHP() * 0.05));
+				lose:SetHP(math.max(1, lose:GetHP() - math.floor(lose:GetMaxHP() * 0.05)));
 				eq.zone_emote(MT.Red, "An Aspect of Commodus shakes violently as its life-force is siphoned!");
 			end
 		end

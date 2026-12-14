@@ -31,7 +31,7 @@ function event_timer(e)
 			e.self:Shout("You will never remove me from my chamber!");
 			eq.depop();
 			eq.spawn2(154145,0,0,940.00,-610.00,-41.00,0); -- Respawn Kahti Sha
-			eq.signal(154054);
+			eq.signal(154054, 0); -- any signal depops the minions
 			eq.stop_timer("2");
 		end
 
