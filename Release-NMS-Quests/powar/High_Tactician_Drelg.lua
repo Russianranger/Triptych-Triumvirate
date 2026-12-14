@@ -4,16 +4,28 @@
 local P = require("powar_shared")
 
 local waves_done = {}
+local wave_thresholds = { { 95, 1 }, { 60, 1 }, { 40, 2 }, { 20, 3 } }
+
+-- EVENT_HP only fires once an HP event is armed: arm the next wave not yet done
+local function arm_next_wave()
+  for _, t in ipairs(wave_thresholds) do
+    if not waves_done[t[1]] then
+      eq.set_next_hp_event(t[1])
+      return
+    end
+  end
+end
 
 function event_spawn(e)
   waves_done = {}
   e.self:Emote("steps over the broken shards, sharpening a blade the length of a door.")
   e.self:Shout("THE SHRINE IS BROKEN, SO THE TACTICIAN COMES! BRING YOUR ARMY, TAMREL SENDS ONLY ONE!")
   eq.set_timer("guards", 45000)
+  arm_next_wave()
 end
 
 function event_hp(e)
-  local thresholds = { { 95, 1 }, { 60, 1 }, { 40, 2 }, { 20, 3 } }
+  local thresholds = wave_thresholds
   local hp = e.self:GetHP() / e.self:GetMaxHP() * 100
   for _, t in ipairs(thresholds) do
     if hp <= t[1] and not waves_done[t[1]] then
@@ -29,6 +41,7 @@ function event_hp(e)
       e.self:Emote("signals, and the shrine's guards answer!")
     end
   end
+  arm_next_wave()
 end
 
 function event_timer(e)

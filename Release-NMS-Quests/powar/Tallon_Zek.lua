@@ -10,6 +10,7 @@ local half_done = false
 function event_spawn(e)
   half_done = false
   e.self:Emote("stands rooted across the war-room, sighting down an arrow older than the castle.")
+  eq.set_next_hp_event(50) -- EVENT_HP only fires once armed
 end
 
 function event_combat(e)
