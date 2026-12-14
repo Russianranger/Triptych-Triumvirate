@@ -22,7 +22,7 @@ sub EVENT_PROXIMITY_SAY {
       }
       else {
         push (@player_list, $client->GetName());
-        $client->MovePC(281,-1700,-1100,-4); # Zone: qinimi
+        $client->MovePC(281,-1700,-1100,-4,0); # Zone: qinimi
         quest::settimer(1,370); #Event timer of 6 minutes + 10 seconds prep time
         quest::settimer(2,10); #Start event in 10 seconds
         $event_started = 1;
