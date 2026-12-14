@@ -49,6 +49,31 @@ When a fix here is accepted upstream, drop it from both files.
 | F19 | `zone/client_packet.cpp` | Augment check compared a bool with -1, so the server never rejected a wrong-type augment. | Real type/visibility/index check. It skips the "socket empty" test so swapping into a filled socket still works (stock EQEmu rejects that). |
 | F20 | `zone/bot_commands/pickpocket.cpp` | Skill and chance were `bool`, so bots never stole platinum or gold. | `uint16`/`int`, as stock EQEmu. |
 | F21 | `build_server.bat`, `rebuild_server.bat`, `Release-NMS-Client/build_eqgame_dll.bat` | Hardcoded the VS 2026 (`18`) path; the README says VS 2022. | Try VS 2026, then VS 2022, then PATH. Not tested on Windows from here. |
+| F22 | `global/global_player.pl` (Easter egg crack, spell 36882) | `DeleteItemInInventory($slot_id, 0, 1, 1)`: Perl takes at most 3 args, so the call died after the reward and the egg could be cracked forever. | `($slot_id, 0, 1)`. |
+| F23 | 28 Lua scripts: `crescent/394015,394092,394111,394161,player`, `moors/395080,395117,395122,395128,395211,395213,395215,395232,395240,395245,395276,player`, `stonehive/396123,396229`, `bazaar/script_init`, `mistythicket/1500100003,5`, `overthere/1500100006-9`, `poknowledge/1500100001,2` | Called Perl's `quest::` API as `quest.*`; there is no `quest` table in Lua, so each call stopped the script (Crescent Reach zone-in welcome and tutorial rewards, Moors/Stonehive task givers, KotM controller signals). | Client methods on `e.other` (NPC scripts) / `e.self` (player scripts), `eq.*` otherwise; `AssignTask(id, e.self:GetID())` and `eq.signal(npc, 0)` match Perl. |
+| F24 | `global/script_init.lua` | `delvea`, `delveb`, `stillmoona`, `stillmoonb`, `thenest`, `thundercrest` `script_init.lua` use the `instance_version` table, which nothing loaded, so they errored at boot and never loaded their encounters. | `require("constants/instance_versions")`. |
+| F25 | `ponightmare/#Thelin_Poxbourne.lua` | Started "Ready Trigger" but handles "Reset Trigger", so the 2-hour reset never began; after 19 entries the hedge trial stayed closed until a zone restart. | Starts "Reset Trigger". |
+| F26 | `mechanotus/player.lua`, `global/items/100085.lua`, `88283.lua`, `9920004.lua` | Used `e.other`, which player and item events never set (Majestic Mansion door errored on every click). | `e.self` (player) / `e.owner` (item). |
+| F27 | `potactics/Soke_of_Storms.lua` | No HP event was armed and `event_hp` read `e.other`/`e.hp`, which EVENT_HP does not set: the challenge could not be completed. | Arms `eq.set_next_hp_event(10)` at spawn and each engage; yields when a challenger is on the hate list. |
+| F28 | 13 generated TBS task givers (`barren/#Trophy_Hunter_Locke`, `Brynden_Snow`, `Merchant_Wain`; `buriedsea/#Logan_Grimm`, `#Sid_Hacke`, `Bilgewater_Bill`, `Captain_Pete`, `Darius_Blythe`, `Johnny_the_Black_Crow`, `Murderous_Mal`, `Pirate_Symthe`, `Rickan`, `Scurv-acious_Bella_Straw`) | Matched only the scraped player line ("Legendary?") but a saylink says the link word ("legendary"); one-letter lines ("I") matched anything. No task was reachable by clicking. | Each hop lists its link words (element 2), matched first; lines under 4 characters are not matched as typed text. |
+| F29 | `ponightmare/player.lua`, `potranquility/Miak_the_Searedsoul.lua` | Paladin epic (`paladin_epic`, `paladen_...`) and Mage epic (`mape_epic_global`) variable typos. | Names fixed. |
+| F30 | `acrylia/#Ward_of_Life.lua` | Timers in Perl seconds used as ms: ~280 grimlings in 2.1 s. | `60 * 1000`, `2100 * 1000` (as Ward of Death). |
+| F31 | `global/global_npc.pl` `EVENT_DAMAGE_GIVEN` | Pet aggro branches were the reverse of the comment: pets with taunt off gained +100 hate per hit. | Taunting pets get the bonus; others put the owner on the hate list. Gameplay change. |
+| F32 | `beholder/#Pottery_Trial_Controller.lua` | `dress_golem` used `e.self` with no `e`, so stage transitions errored. | Casts through `eq.get_owner()`. |
+| F33 | `global/St_Nicholas.pl` | `quest::ze` with one argument died before the stop/depop lines; he never left. | `quest::ze(0, ...)`. |
+| F34 | Lua argument counts: `acrylia/Khati_Sha_the_Twisted`, `burningwood/Entalon`, `burningwood/player`, `chambersf/encounters/mpg_corruption`, `lua_modules/sof_bloodmoon_raid`, `mechanotus/436133`, `mechanotus/460521`, `shipworkshop/439707`, `439709`, `solteris/encounters/commodus` | luabind rejects them at run time (`eq.signal` without a value, `MovePC`/`MoveTo` short, 8-arg `unique_spawn`, short `Damage`, `Heal(n)`). | Full argument lists; `Heal(n)` became a percentage `HealDamage`; Commodus's siphon uses `SetHP` so an aspect cannot kill itself. |
+| F35 | `commonlands/Mojax_Hikspin.pl`, `qinimi/#Trigger_Qinimi_1.pl`, `plugins/group_utility.pl` | `spawn2`/`MovePC` without a heading; `MoveGroupInstance` called `MovePC` with an instance id. | Headings added; `MovePCInstance`. |
+| F36 | Undefined Lua variables: `qeynos2/Astaed_Wemor`, `qinimi/#Councilman_Sislono_Nislan`, `misty/encounters/Misty`, `nadox/#Innoruuk`, `akanon/clockwork_scrubber`, `qeynos2/Flynn_Merrington`, `qeytoqrg/Mira_Sayer`, `bazaar/Gliblixl_Rocktok`, `westwastes/disciple_of_moon_trap`, `pojustice/201437`, `potimeb/zone_emoter`, `acrylia/encounters/khati_sha` | `ChooseRandom`, `MoveGroup`, `deputyold_*`, `killer`, `miner628`, `tax.`, `timer`, `e_other`, `instance_id`, `started` were never defined. | `eq.ChooseRandom`, a local `MoveGroup`, `deputy_old_*`, `e.other`, an entity variable, `qglobals.`, `e.timer`, `eq.get_zone_instance_id()`, `kr_event_started`. |
+| F37 | `everfrost/Rombus.lua`, `akanon/Narron_Jenork.lua` | A missing `end` in `event_say` (and an extra one later) nested the trade handler inside it. | `end`s moved. |
+| F38 | `poknowledge/Borik_Darkanvil.lua`, `qeytoqrg/Baobob_Miller.lua`, `Chanda_Miller.lua` | `{platinum == 3000}` / `{gold == 21}` in `check_turn_in` silently dropped the cost. | `platinum = 3000`, `gold = N`. Gameplay change. |
+| F39 | `povalor/Grenic_Drere.lua` | Solo hand-ins got nothing; nothing set `pop.alt.hohonora`, which the PoValor door checks. | Ring and flag to the group or the solo player. Gameplay change. |
+| F40 | `crescent/player.lua` `event_cast` | Read `e.spell_id`; player cast events pass `e.spell`. | `e.spell:ID()`. |
+| F41 | `global/CompanionOfNecessity*.lua` (4), `drachnidhive/#Drithnak_the_Exiled.lua`, `txevu/encounters/acm.lua`, `dranik/earthshaker_trap.lua`, `potactics/encounters/rztw_event.lua` | Timers started and handled under different names ("blur"/"first_cast", "agro"/"aggro", "ae"/"aoe", "hatchling"/"hatchlings", druid/ranger depop); the pit adds' depop handler was registered for signals only. | Names aligned; timer registrations added. |
+| F42 | `iceclad/#Translocator_Kurione.pl` | Saylink "teleport you near there" vs handler `/teleport near there/`. | `/teleport (you )?near there/i`. |
+| F43 | `zone/lua_general.cpp` | `world_wide_add_ldon_win` registered as `"world_wide_add_ldon_loss"`. | Registered under its own name (as stock EQEmu). |
+| F44 | `common/shroud/aa_preview.h` | Possible null dereference of `display` (static analyzer). | Skip abilities with no ranks. |
+| F45 | 21 Perl scripts (17 `bothunder`, 2 `skyshrine`, `iceclad/#Translocator_Kurione`, `cshome/player`) | Top-level `quest::GetInstanceID()` / `quest::GetZoneID()` with no arguments died at every load. | Lines replaced by comments; `$instanceid`/`$zoneid` are exported per event. |
+| F46 | `stonebrunt/Ghost_of_Ridossan.lua`, `Ridossan_the_Unliving.lua` | `function event_spawn()` used `e` without declaring it, so both spawn handlers errored (Ridossan never ran to Okarote). | `event_spawn(e)`; the ghost no longer names `e.other`, which spawn events lack. |
 
 `ANDROID_TRASC.md`'s sync line was also brought up to `bdf5c716` (documentation only).
 
@@ -71,5 +96,20 @@ When a fix here is accepted upstream, drop it from both files.
   so the line always sets spawn condition 99 to 1. The `#fabled` season system does
   not use condition 99, so this changes nothing; it was left alone to avoid conflicts
   in a file upstream edits often.
+- **Jaggedpine gnoll war** (`jaggedpine/encounters/jpfwar.lua`). Nothing starts its
+  first `gnollspawn` timer on NPC 181192, so the war never begins on its own. Starting
+  it needs a decision (when, and how often gnolls arrive), so it was not guessed.
+- **`katta/a_vah_shir_courier.pl`** is unfinished upstream: most of it is commented
+  out, file-scope `my $x` shadows the exported position so the waypoint checks never
+  match, and `quest::forcedooropen()` has no door id.
+- **Vacurasa of the Dark** (`poknowledge`) offers [enter the chapel] with no handler;
+  the wedding-chapel feature does not exist here (NMS marriages are player-run).
+- **`client_process.cpp` `if (false && RuleB(Custom, ServerAuthStats) ...)`** is this
+  fork's LAN choice. A rule would survive merges better, but adding one touches
+  `ruletypes.h`, which upstream edits weekly.
+- **Deity blessings read the `bless-deity` bucket on every melee hit** (plugin
+  `deity_blessings.pl`). A zone-in check would be cheaper; left for a design pass.
+- **`World:AdjustRespawnTimes`** (`acrylia/encounters/burrower.lua`) is not a rule any
+  more, so that branch never runs. Harmless.
 - **580 NPCs with both a `.lua` and a `.pl`.** The `.lua` always wins. Only the pairs
   above had logic in the losing `.pl` that mattered.

@@ -48,6 +48,11 @@ def present(paths, pattern):
     return ("present", paths, pattern)
 
 
+def required(paths, pattern):
+    """Like present, for fixes that add code: missing means the bug is back (REGRESSED)."""
+    return ("required", paths, pattern)
+
+
 def missing(path):
     """A file we deleted or renamed must stay gone."""
     return ("missing", path, None)
@@ -85,6 +90,22 @@ MAGI = [Q + p for p in (
     "everfrost/Magus_Delin.lua", "natimbi/Magus_Releua.lua", "nro/Magus_Arindri.lua",
     "sro/Magus_Jerira.lua")]
 BATS = ["build_server.bat", "rebuild_server.bat", "Release-NMS-Client/build_eqgame_dll.bat"]
+TBS_GIVERS = [Q + p for p in (
+    "barren/#Trophy_Hunter_Locke.pl",
+    "barren/Brynden_Snow.pl",
+    "barren/Merchant_Wain.pl",
+    "buriedsea/#Logan_Grimm.pl",
+    "buriedsea/#Sid_Hacke.pl",
+    "buriedsea/Bilgewater_Bill.pl",
+    "buriedsea/Captain_Pete.pl",
+    "buriedsea/Darius_Blythe.pl",
+    "buriedsea/Johnny_the_Black_Crow.pl",
+    "buriedsea/Murderous_Mal.pl",
+    "buriedsea/Pirate_Symthe.pl",
+    "buriedsea/Rickan.pl",
+    "buriedsea/Scurv-acious_Bella_Straw.pl",
+)]
+COMPANIONS = [Q + "global/CompanionOfNecessity%s.lua" % n for n in ("", "2", "3", "4")]
 
 FIXES = [
     ("F01", "SoD raid controllers: stray comment lines broke the Lua", [
@@ -177,6 +198,118 @@ FIXES = [
     ("F21", "Windows build scripts find CMake/MSBuild", [
         absent(BATS, r'(?m)^"C:\\Program Files\\Microsoft Visual Studio\\18\\'),
     ]),
+    ("F22", "Easter egg crack: DeleteItemInInventory took 4 args", [
+        absent(Q + "global/global_player.pl", r"DeleteItemInInventory\(\$slot_id, 0, 1, 1\)"),
+        present(Q + "global/global_player.pl", r"DeleteItemInInventory\(\$slot_id, 0, 1\)"),
+    ]),
+    ("F23", "Lua scripts called Perl's quest:: API as quest.*", [
+        absent(ALL_LUA, r"(?<![\w.:])quest\.\w+\s*\("),
+        present(Q + "crescent/player.lua", r"e\.self:SummonItem\(57974\)"),
+    ]),
+    ("F24", "instance_version constants loaded for the zone script_init files", [
+        required(Q + "global/script_init.lua", r'require\("constants/instance_versions"\)'),
+    ]),
+    ("F25", "PoN hedge trial reset timer name", [
+        absent(Q + "ponightmare/#Thelin_Poxbourne.lua", r'set_timer\("Ready Trigger"'),
+        present(Q + "ponightmare/#Thelin_Poxbourne.lua", r'set_timer\("Reset Trigger"'),
+    ]),
+    ("F26", "Majestic Mansion door / clicky items: e.self and e.owner, not e.other", [
+        absent([Q + "mechanotus/player.lua", Q + "global/items/100085.lua", Q + "global/items/88283.lua",
+                Q + "global/items/9920004.lua"], r"\be\.other\b"),
+    ]),
+    ("F27", "Soke of Storms: HP event armed, challenger found on the hate list", [
+        absent(Q + "potactics/Soke_of_Storms.lua", r"not e\.other or not e\.other:IsClient\(\)"),
+        present(Q + "potactics/Soke_of_Storms.lua", r"set_next_hp_event\(10\)"),
+    ]),
+    ("F28", "Generated TBS task givers: saylink words advance the dialog", [
+        absent(TBS_GIVERS, r"for my \$i \(0 \.\. \$#hops\) \{\s*if \(\$text=~/\\Q\$hops\[\$i\]\[0\]\\E/i\)"),
+        present(TBS_GIVERS, r"lc\(\$text\) eq lc\(\$w\)"),
+    ]),
+    ("F29", "Paladin / Mage epic variable typos", [
+        absent(Q + "ponightmare/player.lua", r"\bpaladin_epic >= 5|paladen_epic_pon_qglobal"),
+        absent(Q + "potranquility/Miak_the_Searedsoul.lua", r"mape_epic_global"),
+    ]),
+    ("F30", "Ward of Life timers in milliseconds", [
+        absent(Q + "acrylia/#Ward_of_Life.lua", r'set_timer\("9",\s*60\)|set_timer\("10",\s*2100\)'),
+    ]),
+    ("F31", "Pet aggro hook branches (gameplay)", [
+        absent(Q + "global/global_npc.pl", r"IsTaunting\(\)\) \{\s*my \$ent = \$entity_list->GetMobByID\(\$entity_id\);\s*if \(\$ent\) \{\s*\$ent->AddToHateList\(\$npc->GetOwner\(\)\)"),
+        present(Q + "global/global_npc.pl", r"if \(\$npc->IsTaunting\(\)\) \{\s*\$ent->AddToHateList\(\$npc, 100\)"),
+    ]),
+    ("F32", "Pottery Trial dress_golem caster", [
+        absent(Q + "beholder/#Pottery_Trial_Controller.lua", r"local function dress_golem\(client, stage\)\s*dismiss_pets"),
+        present(Q + "beholder/#Pottery_Trial_Controller.lua", r"local caster = eq\.get_owner\(\)"),
+    ]),
+    ("F33", "St. Nicholas zone emote type", [
+        absent(Q + "global/St_Nicholas.pl", r'quest::ze\("'),
+    ]),
+    ("F34", "Lua argument counts", [
+        absent(Q + "acrylia/Khati_Sha_the_Twisted.lua", r"eq\.signal\(154054\)"),
+        absent(Q + "burningwood/Entalon.lua", r"MovePC\(87,-4039,6280,-53\)"),
+        absent(Q + "burningwood/player.lua", r"unique_spawn\(87155,0,0,0,3000,-259,0,0\)"),
+        absent(Q + "chambersf/encounters/mpg_corruption.lua", r"MoveTo\(move_to_x, move_to_y, move_to_z\)"),
+        absent(Q + "lua_modules/sof_bloodmoon_raid.lua", r"c:Damage\(src, damage\)"),
+        absent([Q + "mechanotus/436133.lua", Q + "shipworkshop/439707.lua", Q + "shipworkshop/439709.lua"], r"e\.self:Heal\(\s*\d"),
+        absent(Q + "mechanotus/460521.lua", r"(?m)MoveTo\([^()\n]*, 0\)\s*$"),
+        absent(Q + "solteris/encounters/commodus.lua", r"gain:Heal\(|lose:Damage\(math"),
+    ]),
+    ("F35", "Perl argument counts", [
+        absent(Q + "commonlands/Mojax_Hikspin.pl", r"spawn2\(21136,0,0,2750,-307,-62\)"),
+        absent(Q + "qinimi/#Trigger_Qinimi_1.pl", r"MovePC\(281,-1700,-1100,-4\)"),
+        absent(P + "group_utility.pl", r"->MovePC\(\$zone_id, \$instance_id"),
+    ]),
+    ("F36", "Undefined Lua variables", [
+        absent(Q + "qeynos2/Astaed_Wemor.lua", r"(?<![\w.])ChooseRandom\("),
+        required(Q + "qinimi/#Councilman_Sislono_Nislan.lua", r"function MoveGroup\("),
+        absent(Q + "misty/encounters/Misty.lua", r"deputyold_"),
+        absent(Q + "nadox/#Innoruuk.lua", r"function event_death_complete\(e\)\s*if killer and"),
+        absent(Q + "akanon/clockwork_scrubber.lua", r"miner628 == 1"),
+        absent([Q + "qeynos2/Flynn_Merrington.lua", Q + "qeytoqrg/Mira_Sayer.lua"], r"(?<![\w.])tax\.tax_collection"),
+        absent(Q + "bazaar/Gliblixl_Rocktok.lua", r"if\(timer =="),
+        absent(Q + "westwastes/disciple_of_moon_trap.lua", r"e_other:"),
+        absent([Q + "pojustice/201437.lua", Q + "potimeb/zone_emoter.lua"], r"MovePCInstance\(\s*\d+\s*,\s*instance_id\b"),
+        absent(Q + "acrylia/encounters/khati_sha.lua", r"elseif started then"),
+    ]),
+    ("F37", "Rombus / Narron Jenork: misplaced end", [
+        absent(Q + "everfrost/Rombus.lua", r'Say\("How to get this spell to work!"\);\s*\n\tend\nend'),
+        absent(Q + "akanon/Narron_Jenork.lua", r"High Watchman of[^\n]*\nend\n"),
+    ]),
+    ("F38", "Turn-in money requirements (gameplay)", [
+        absent([Q + "poknowledge/Borik_Darkanvil.lua", Q + "qeytoqrg/Baobob_Miller.lua", Q + "qeytoqrg/Chanda_Miller.lua"],
+               r"\b(platinum|gold|silver|copper)\s*==\s*\d+\s*\}"),
+    ]),
+    ("F39", "Halls of Honor alternate access (gameplay)", [
+        required(Q + "povalor/Grenic_Drere.lua", r'SetAccountBucket\("pop\.alt\.hohonora"'),
+        review_if_missing(Q + "povalor/player.lua",
+                          "povalor/player.lua is gone: check which flag the PoValor door now uses before keeping F39"),
+    ]),
+    ("F40", "Crescent Reach cast credit uses e.spell:ID()", [
+        absent(Q + "crescent/player.lua", r"e\.spell_id"),
+    ]),
+    ("F41", "Timer names started vs handled", [
+        absent(COMPANIONS, r'set_timer\("blur"'),
+        absent(Q + "drachnidhive/#Drithnak_the_Exiled.lua", r'set_timer\("agro"'),
+        absent(Q + "txevu/encounters/acm.lua", r'timer\("ae"|timer\("hatchling"'),
+        absent(Q + "dranik/earthshaker_trap.lua", r"ranger_epic_depop"),
+        required(Q + "potactics/encounters/rztw_event.lua", r"Event\.timer,\s*pit_add_1,\s*Pit_Add_\w+"),
+    ]),
+    ("F42", "Iceclad translocator saylink pattern", [
+        absent(Q + "iceclad/#Translocator_Kurione.pl", r"\$text=~/teleport near there/i"),
+    ]),
+    ("F43", "lua_general.cpp: world_wide_add_ldon_win binding name", [
+        absent(S + "zone/lua_general.cpp", r'"world_wide_add_ldon_loss",[^\n]*&lua_world_wide_add_ldon_win'),
+        present(S + "zone/lua_general.cpp", r'"world_wide_add_ldon_win"'),
+    ]),
+    ("F44", "Shroud AA preview null guard", [
+        required(S + "common/shroud/aa_preview.h", r"if \(!display\) continue;"),
+    ]),
+    ("F45", "No-argument GetInstanceID()/GetZoneID() at file scope", [
+        absent(ALL_PERL, r"(?m)^\s*\$(instanceid|zoneid)\s*=\s*quest::Get(InstanceID|ZoneID)\(\s*\)"),
+    ]),
+    ("F46", "Ridossan (Stonebrunt): event_spawn has its e parameter", [
+        absent([Q + "stonebrunt/Ghost_of_Ridossan.lua", Q + "stonebrunt/Ridossan_the_Unliving.lua"],
+               r"function event_spawn\(\)"),
+    ]),
 ]
 
 
@@ -241,12 +374,14 @@ def run_check(check):
             if text is not None and re.search(arg, text):
                 hits.append(rel(f))
         return ("regressed", "bug pattern found in: " + ", ".join(hits[:8])) if hits else ("ok", "")
-    if kind == "present":
+    if kind in ("present", "required"):
         files = expand(target)
         gone = [rel(f) for f in files if read(f) is None]
         if gone:
             return ("gone", "missing file(s): " + ", ".join(gone))
         lacking = [rel(f) for f in files if not re.search(arg, read(f))]
+        if lacking and kind == "required":
+            return ("regressed", "the added code is missing from: " + ", ".join(lacking[:8]))
         return ("changed", "our edit is not in: " + ", ".join(lacking[:8])) if lacking else ("ok", "")
     if kind == "missing":
         f = expand(target)[0]
