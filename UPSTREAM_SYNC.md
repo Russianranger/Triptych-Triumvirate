@@ -1,3 +1,6 @@
+> After each upstream merge, run `python3 tools/check_fork_fixes.py --since <pre-merge commit>`
+> to confirm the fork's own bug fixes survived and were not duplicated. See FORK_FIXES.md.
+
 # Upstream integration — December 3, 2026
 
 Integrated upstream `bdf5c71675e8f73d3a2a8d64052825b52269ba28` over fork

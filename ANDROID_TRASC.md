@@ -3,7 +3,7 @@
 ### Local customizations in this fork
 
 Synced with `saltamontes5k/Triptych-Triumvirate` through
-`5f4cb116a42bb8dcd4c0fe1214845f6e0affc3fc` (November 1 content update), retaining the
+`bdf5c71675e8f73d3a2a8d64052825b52269ba28` (December 3 integration), retaining the
 Android/LAN adaptations below. Source merge checks and their scope are recorded in
 [UPSTREAM_SYNC.md](UPSTREAM_SYNC.md).
 
