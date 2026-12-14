@@ -5,6 +5,10 @@
 # Timer: portal stone alignment notice. Popup response: guild portal travel.
 # (player.lua previously shadowed this file and the AA grant never ran; the
 # lua's routing/portals were merged here and the shadow was removed.)
+# Fork note: player.lua is still shipped and still takes priority, so this file
+# does not run. Keep it that way unless the AA block below is dropped:
+# plugin::GrantClassesAA already grants these AAs on every zone-in, and
+# IncrementAA here would stack extra ranks. See FORK_FIXES.md.
 
 my %portals = (
     10092 => ["The Plane of Hate",186,-393,656,3],
@@ -16,7 +20,7 @@ my %portals = (
     76003 => ["Toxxulia Forest",38,-916,-1510,-33],
     76004 => ["The Greater Faydark",54,-441,-2023,4],
     76005 => ["The Dreadlands",86,9658,3047,1052],
-    76006 => ["The Iceclad Ocean",110,385,5321,-664],
+    76006 => ["The Iceclad Ocean",110,385,5321,-17], # was -664 (copied from Plane of Sky)
     76007 => ["Cobalt Scar",117,-1634,-1065,299],
     76009 => ["The Twilight Sea",170,-1028,1338,39],
     76010 => ["Stonebrunt Mountains",100,673,-4531,0],
@@ -33,7 +37,7 @@ my %portals = (
 
 sub _gh_route {
     my $c = shift;
-    if ($uguild_id == 0) {
+    if (!$c->IsInAGuild()) { # GuildID() is 0xFFFFFFFF, not 0, for unguilded players
         quest::movepc(344, 19, -55, 5, 0); # Guild Lobby
         return;
     }
@@ -45,6 +49,7 @@ sub _gh_route {
 
 sub _gh_grant_class_aas {
     my $c = shift;
+    return; # superseded by plugin::GrantClassesAA (runs on every zone-in); see header
 
     if($c->HasClassID(1)){ #War AA
         my $key = $c->CharacterID() . "war";
