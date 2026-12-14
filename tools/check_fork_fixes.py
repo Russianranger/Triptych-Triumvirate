@@ -310,6 +310,49 @@ FIXES = [
         absent([Q + "stonebrunt/Ghost_of_Ridossan.lua", Q + "stonebrunt/Ridossan_the_Unliving.lua"],
                r"function event_spawn\(\)"),
     ]),
+    ("F47", "PoJustice Trial of Torture boss signals the torture tribunal", [
+        absent(Q + "pojustice/Punisher_Veshtaq.lua", r"eq\.signal\(201438\s*,\s*1\s*\)"),
+        required(Q + "pojustice/Punisher_Veshtaq.lua", r"eq\.signal\(201436\s*,\s*1\s*\)"),
+    ]),
+    ("F48", "Boss HP phases are armed (Drelg, Tallon, Vallon, Arcstone split)", [
+        required(Q + "powar/High_Tactician_Drelg.lua",
+                 r"arm_next_wave\(\)[\s\S]*arm_next_wave\(\)[\s\S]*arm_next_wave\(\)"),
+        required(Q + "powar/Tallon_Zek.lua", r"eq\.set_next_hp_event\(50\)"),
+        required(Q + "powar/Vallon_Zek.lua", r"eq\.set_next_hp_event\(95\)[\s\S]*set_next_hp_event\(last_threshold - 5\)"),
+        required(Q + "arcstone/369070.lua", r"function event_spawn\(e\)[^\n]*\n(?:[^\n]*\n){0,3}?[^\n]*eq\.set_next_hp_event\(SPLIT_PCT\)"),
+    ]),
+    ("F49", "Stillmoon Ascent loads Reflections of Silver (version 2)", [
+        required(Q + "stillmoonb/script_init.lua", r'eq\.load_encounter\("reflections_of_silver"\)'),
+    ]),
+    ("F50", "Signal handlers: Acrylia grimlings (5) and Kromrif soldiers (1)", [
+        required(Q + "acrylia/154129.lua", r"function event_signal\(e\)[\s\S]*e\.signal == 5"),
+        required(Q + "eastwastes/116548.pl", r"sub EVENT_SIGNAL[\s\S]*attacknpctype\(116009\)"),
+        absent(Q + "eastwastes/Commander_Bahreck.lua", r"attack_npc_type\(116119\)"),
+    ]),
+    ("F51", "Perl \"$name's\" strings braced", [
+        absent([P + "ascendant_april_fools.pl", Q + "guildlobby/zone_controller.pl",
+                Q + "cshome/Llara_the_Mysterious.pl"], r"\$(?:target_name|name)'s\b"),
+    ]),
+    ("F52", "No bareword false in Perl saylink/Damage calls", [
+        absent(ALL_PERL, r'quest::saylink\("(?:\\.|[^"\\])*",\s*false\b'),
+        absent(ALL_PERL, r"->Damage\([^;\n]*,\s*false\s*\)"),
+    ]),
+    ("F53", "The Warden: spawn handler uses the loop client", [
+        absent(Q + "global/The_Warden.pl", r"sub EVENT_SPAWN \{(?:(?!\nsub )[\s\S])*?\$client->"),
+    ]),
+    ("F54", "Sunset Home Mal'zeth: world buffs through the TriuneOfFate plugin", [
+        absent([Q + "cshome/Mal'zeth.pl", Q + "cshome/Mal'zeth_V'Tide.pl"], r"(?<!plugin::)\bApplyWorldWideBuff\("),
+        absent([Q + "cshome/Mal'zeth.pl", Q + "cshome/Mal'zeth_V'Tide.pl"], r"ApplyWorldWideBuff\(\$value,\s*1\)"),
+        present([Q + "cshome/Mal'zeth.pl", Q + "cshome/Mal'zeth_V'Tide.pl"], r"plugin::SpendTriuneOfFate\(\$client, 5\)"),
+    ]),
+    ("F55", "Dakkan's quest::ding and the Avatar of Below's despawn timer", [
+        absent(Q + "crescent/#Initiate_Dakkan.pl", r"(?m)^\s*ding\(\)"),
+        absent(Q + "iceclad/Avatar_of_Below.pl", r"sub EVENT_SIGNAL\s*\{\s*if \(\$timer"),
+        required(Q + "iceclad/Avatar_of_Below.pl", r"sub EVENT_TIMER"),
+    ]),
+    ("F56", "Plane of Hate (hateplaneb) loads the Innoruuk encounter", [
+        required(Q + "hateplaneb/script_init.lua", r"eq\.load_encounter\(['\"]inny['\"]\)"),
+    ]),
 ]
 
 

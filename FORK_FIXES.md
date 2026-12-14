@@ -74,6 +74,16 @@ When a fix here is accepted upstream, drop it from both files.
 | F44 | `common/shroud/aa_preview.h` | Possible null dereference of `display` (static analyzer). | Skip abilities with no ranks. |
 | F45 | 21 Perl scripts (17 `bothunder`, 2 `skyshrine`, `iceclad/#Translocator_Kurione`, `cshome/player`) | Top-level `quest::GetInstanceID()` / `quest::GetZoneID()` with no arguments died at every load. | Lines replaced by comments; `$instanceid`/`$zoneid` are exported per event. |
 | F46 | `stonebrunt/Ghost_of_Ridossan.lua`, `Ridossan_the_Unliving.lua` | `function event_spawn()` used `e` without declaring it, so both spawn handlers errored (Ridossan never ran to Okarote). | `event_spawn(e)`; the ghost no longer names `e.other`, which spawn events lack. |
+| F47 | `pojustice/Punisher_Veshtaq.lua` | The Trial of Torture boss signalled 201438, the Trial of Flame tribunal, on death, so the torture trial never completed. | Signals 201436, the torture tribunal. |
+| F48 | `powar/High_Tactician_Drelg.lua`, `Tallon_Zek.lua`, `Vallon_Zek.lua`, `arcstone/369070.lua` | `event_hp` handlers with no `eq.set_next_hp_event`, so the HP phases (Drelg's waves, Tallon's 50%, Vallon's 5% steps, the Arcstone split) never fired. | Armed in `event_spawn` and re-armed after each phase. Gameplay change: these fights now have their phases. |
+| F49 | `stillmoonb/script_init.lua` | `encounters/reflections_of_silver.lua` (version 2, spawns Rikkukin for tasks 5504/5505) was never loaded. | Loaded for `stillmoon_ascent_reflections_of_silver`. The encounter skips the spawn if Rikkukin is already up. |
+| F50 | `acrylia/154129.lua`, `eastwastes/116548.pl`, `eastwastes/Commander_Bahreck.lua` | Signals with no handler: WDTrpMn's signal 5 to depop the trial grimlings; Corbin Blackwell's signal 1 telling the Ring 7 Kromrif soldiers to attack him (`Kromrif_Soldier.lua` has it, but the ID script `116548.pl` takes precedence). Bahreck targeted 116119, ProjectEQ's prisoner id. | `event_signal` depops on 5; `EVENT_SIGNAL` attacks the escort Corbin (116009) when he is within 500 units, so the Ring 8 soldiers stay out of it; Bahreck attacks 116009. |
+| F51 | `plugins/ascendant_april_fools.pl`, `guildlobby/zone_controller.pl`, `cshome/Llara_the_Mysterious.pl` | `"$target_name's"` is the variable `$target_name::s` in Perl, so the name vanished from 9 lines. | `"${target_name}'s"`. |
+| F52 | `corathus/#Duke_Rumith.pl`, `an_unstable_spark.pl`; saylinks in 5 `firiona` NPCs, `cobaltscar/Cedrick`, `soltemple/Ostorm`, `overthere/Slicia_J-Singe`, `tox/38016` | Bareword `false` is the string "false", which is true: Damage was avoidable, saylinks were silent. | `0`. |
+| F53 | `global/The_Warden.pl` | `EVENT_SPAWN` looped over clients but used `$client`, `$class` and `$userid`, which spawn events do not set, so it died at the first nearby player. | The loop's `$c` throughout. |
+| F54 | `cshome/Mal'zeth.pl`, `cshome/Mal'zeth_V'Tide.pl` | Called a bare `ApplyWorldWideBuff()` that now lives in the TriuneOfFate plugin, so every world-buff purchase died. | `plugin::SpendTriuneOfFate($client, 5)` then `plugin::ApplyWorldWideBuff`, as in the Bazaar copy; the all-buffs branch no longer passes `1` (a one-second duration to the plugin). |
+| F55 | `crescent/#Initiate_Dakkan.pl`, `iceclad/Avatar_of_Below.pl` | A bare `ding()` killed Dakkan's reward script; the Avatar's 15-minute despawn was written as `EVENT_SIGNAL` testing `$timer`. | `quest::ding()`; `EVENT_TIMER`. |
+| F56 | `hateplaneb/script_init.lua` | `encounters/inny.lua` was never loaded, so Event_Control_Inny sat idle and Innoruuk never appeared. | Loaded, as ProjectEQ does. Gameplay change: the Innoruuk event now runs. |
 
 `ANDROID_TRASC.md`'s sync line was also brought up to `bdf5c716` (documentation only).
 
@@ -109,7 +119,24 @@ When a fix here is accepted upstream, drop it from both files.
   `ruletypes.h`, which upstream edits weekly.
 - **Deity blessings read the `bless-deity` bucket on every melee hit** (plugin
   `deity_blessings.pl`). A zone-in check would be cheaper; left for a design pass.
-- **`World:AdjustRespawnTimes`** (`acrylia/encounters/burrower.lua`) is not a rule any
-  more, so that branch never runs. Harmless.
+- **Acrylia burrower cycle** (`acrylia/encounters/burrower.lua`) is never loaded:
+  `acrylia/script_init.lua` loads the seven other encounters but not this one. It is
+  an EQMacEmu port whose NPC ids (154011-154017, 154097) come from that project's
+  database and may not match this one, and its `World:AdjustRespawnTimes` branch
+  reads a rule that no longer exists. Loading it is a design call; check the NPC ids
+  first.
+- **Plane of Nightmare hedge maze.** `ponightmare/Hedge_Trigger.pl` is empty, and
+  `Thelin_Poxbourne.pl` lost ProjectEQ's path and `EVENT_SIGNAL` logic, so no script
+  spawns Thelin (204016) or the construct (204064) that drops the final shard. Unless
+  the database spawns them, `pop.flags.construct`, and with it the Terris Thule
+  flag, cannot be earned. Restoring it means porting ProjectEQ's hedge scripts to the
+  bucket flags.
+- **Lord Mithaniel Marr's Froglok unlock** (`hohonorb/Lord_Mithaniel_Marr.lua`)
+  passes a string to `eq.world_wide_signal_client`, which takes a number, so the
+  script stops before `eq.set_data("froglok-unlock", 1)`. Left as is at the owner's
+  request.
+- **PoK "signal Qadar" lines** (`Tratlan_Jowyr` and six other ProjectEQ scripts)
+  signal 202273, which is now #Geboron and has no signal handler. Tratlan's
+  `EVENT_ENTER` also has no proximity. Harmless flavor.
 - **580 NPCs with both a `.lua` and a `.pl`.** The `.lua` always wins. Only the pairs
   above had logic in the losing `.pl` that mattered.
