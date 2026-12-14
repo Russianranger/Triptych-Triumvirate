@@ -8,7 +8,7 @@ sub EVENT_SPAWN {
 
 sub EVENT_AGGRO {
   quest::shout("You should not have come. The ice will drink deep today.");
-  $npc->SetSpecialAttacks("rampage,flurry");
+  $npc->NPCSpecialAttacks("RF", 0, 0); # rampage+flurry; reset=0 keeps DB abilities
   quest::spawn2(600241, 0, 0,
     $npc->GetX() - 50, $npc->GetY() - 50, $npc->GetZ(), 0);
 }

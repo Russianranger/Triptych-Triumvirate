@@ -2,5 +2,5 @@
 
 sub EVENT_AGGRO {
   quest::shout("No silence will comfort us now - only your silence!");
-  $npc->SetSpecialAttacks("flurry");
+  $npc->NPCSpecialAttacks("F", 0, 0); # flurry; reset=0 keeps DB abilities
 }
