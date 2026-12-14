@@ -7,3 +7,9 @@
 function event_death_complete(e)
 	eq.signal(154151,9,10); -- sends signal to arcanist V1
 end
+
+function event_signal(e)
+	if e.signal == 5 then -- WDTrpMn depops the grimlings when the trial ends
+		eq.depop();
+	end
+end
