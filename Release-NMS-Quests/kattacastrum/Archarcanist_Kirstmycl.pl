@@ -53,17 +53,22 @@ sub EVENT_ITEM {
     my %finals = (0 => 10, 1 => 14, 2 => 11);
     my $task = $tasks{$stage};
     my $turned_in = 0;
+    my $gname = "portal_keys_" . $stage;
+    my $sname = "portal_keyset_" . $stage; # key ids already counted, comma separated
+    my %counted = map { $_ => 1 } split(/,/, $qglobals{$sname} || "");
     if (quest::istaskactive($task)) {
         foreach my $key_id (@{$key_sets{$stage}}) {
-            if ($itemcount{$key_id}) {
-                delete $itemcount{$key_id};
+            # each key counts once, and check_handin takes it (otherwise the server hands it back)
+            if ($itemcount{$key_id} && !$counted{$key_id} && plugin::check_handin(\%itemcount, $key_id => 1)) {
+                $counted{$key_id} = 1;
+                delete $itemcount{$key_id} if --$itemcount{$key_id} <= 0; # any spare copies go back below
                 $turned_in++;
             }
         }
     }
     if ($turned_in > 0) {
-        my $gname = "portal_keys_" . $stage;
         my $total = ($qglobals{$gname} || 0) + $turned_in;
+        quest::setglobal($sname, join(",", sort { $a <=> $b } keys %counted), 7, "F");
         quest::setglobal($gname, $total, 7, "F");
         if ($total >= $goals{$stage}) {
             quest::updatetaskactivity($task, $finals{$stage}, 1);
@@ -80,6 +85,7 @@ sub EVENT_ITEM {
         }
     }
     foreach my $itm (keys %itemcount) {
+        next unless $itm =~ /^\d+$/; # check_handin adds coin entries; the server returns coin itself
         my $count = $itemcount{$itm};
         while ($count > 0) {
             quest::summonitem($itm, 1);
