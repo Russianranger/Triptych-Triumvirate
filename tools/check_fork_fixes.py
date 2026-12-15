@@ -447,6 +447,65 @@ FIXES = [
     ("F78", "Plane of Hate zone-in scene duration is H1", [
         absent(Q + "hateplaneb/player.lua", r'"hpb_zone_emote",\s*"1",\s*3,\s*"1H"'),
     ]),
+    ("F79", "Coin hand-ins name the coin in the hand-in check", [
+        absent(Q + "bazaar/Keeper_of_Knowledge.pl", r"if\s*\(\s*\$platinum\s*==\s*\d+\s*\)"),
+        present(Q + "bazaar/Keeper_of_Knowledge.pl", r"check_handin\(\\%itemcount, platinum => 300\)"),
+        absent(Q + "soltemple/Syllina.pl", r"if\s*\(\s*\$gold\s*>=\s*50\s*\)"),
+        absent(Q + "neriaka/Smaka.pl", r"\$cash\s*==\s*1000000"),
+        absent(Q + "neriakb/Zanotix_Ixtaz.pl", r"if\s*\(\s*\$platinum\s*==\s*75\s*\)"),
+        absent(Q + "neriakc/Mizr_N-Mar.pl", r"if\s*\(\s*\$(?:gold|platinum)\s*==\s*\d+\s*\)"),
+        absent([Q + "sharvahl/Weapons_Master_Rahoul.pl", Q + "sro/#Bratoq_Jiplup.pl", Q + "southro/#Bratoq_Jiplup.pl"], r"if\s*\(\s*\$platinum\s*>=\s*2000\s*\)"),
+        absent(Q + "thurgadina/Petcas_Coldbeard.pl", r"if\s*\(\s*\$gold\s*==\s*\d+\s*\)"),
+        absent(Q + "thurgadina/Ungdin.pl", r"\$platinum\s*>=\s*50"),
+        absent(Q + "timorous/The_Great_Oowomp.pl", r"if\s*\(\s*\$gold\s*==\s*5\s*\)"),
+        absent(Q + "kaladimb/Nultal_Malfoot.pl", r"if\s*\(\s*\$gold\s*==\s*3\s*\)"),
+        absent(Q + "warslikswood/Lurking_Hopeful.pl", r"\$cash\s*>=\s*1000000"),
+        absent(Q + "kaladimb/Mater.pl", r"\$cash\s*>=\s*30000"),
+        absent(Q + "gfaydark/Tylfon.pl", r"\$gold\s*>=\s*2\s*\)\s*&&"),
+        absent([Q + "misty/#a_tired_farmer.pl", Q + "mistythicket/#a_tired_farmer.pl"], r"\$cash\s*>=\s*300000"),
+        absent(Q + "overthere/Kurron_Ni.pl", r"\$platinum\s*>=\s*900\s*\)\s*&&"),
+        absent(Q + "shadowhaven/Bestive_Farworth.pl", r"\$cash\s*>=\s*1000\s*\)"),
+    ]),
+    ("F80", "Assistant Jeyular tests the stage before each hand-in", [
+        absent([Q + "oceanoftears/Assistant_Jeyular.pl", Q + "oot/Assistant_Jeyular.pl"], r"=>\s*1\s*&&\s*\$phylactory"),
+        present([Q + "oceanoftears/Assistant_Jeyular.pl", Q + "oot/Assistant_Jeyular.pl"], r"\$phylactory == 6 && plugin::check_handin"),
+    ]),
+    ("F81", "Peace Be With You and the rat-hunt wand use six-digit ids", [
+        absent([Q + "poknowledge/Dieffer_Wolfhugger.pl", Q + "unrest/Candy_Man.pl", Q + "poknowledge/#Roosevelt.pl"], r"summonitem\(\s*24688\s*\)"),
+        absent(Q + "poknowledge/#Roosevelt.pl", r"summonitem\(\s*11901\s*\)"),
+    ]),
+    ("F82", "Corathus: captain and Izzik completions speak through their own NPC", [
+        absent(Q + "corathus/player.pl", r'\$danika->Say\("(?:Excellent soldier|Perfect! I might)'),
+        present(Q + "corathus/player.pl", r'\$captain->Say\("Excellent soldier'),
+        present(Q + "corathus/player.pl", r'\$izzik->Say\("Perfect! I might'),
+    ]),
+    ("F83", "Tralyn Marsinger checks each Qeynos letter", [
+        absent(Q + "qeynos/Tralyn_Marsinger.lua", r"item1\s*=\s*\(\s*\d+\s+or\s+\d+\s*\)"),
+    ]),
+    ("F84", "Emissary Shinsere casts the spawned Thugat", [
+        absent(Q + "feerrott/#Emissary_Shinsere.pl", r"\$mob->CastToNPC\(\)"),
+        present(Q + "feerrott/#Emissary_Shinsere.pl", r"\$mob1->CastToNPC\(\)"),
+    ]),
+    ("F85", "Lord Inquisitor Seru's timer checks $npc and resets only out of combat", [
+        absent(Q + "sseru/#Lord_Inquisitor_Seru.pl", r"\$mob->IsEngaged\(\)"),
+        present(Q + "sseru/#Lord_Inquisitor_Seru.pl", r"\$npc->IsEngaged\(\)"),
+    ]),
+    ("F86", "Trial of Flame tribunal signals itself when the trial times out", [
+        absent(Q + "pojustice/201438.lua", r"eq\.signal\(\s*201434\s*,\s*0"),
+        present(Q + "pojustice/201438.lua", r"eq\.signal\(201438, 0, 5\)"),
+    ]),
+    ("F87", "Plane of Time water wing spawns Watercrafted Hunters", [
+        absent(Q + "potimeb/phase_two_controller.lua", r"eq\.spawn2\(\s*223141\s*,\s*0\s*,\s*0\s*,\s*170\s*,"),
+    ]),
+    ("F88", "Phenocryst reads $veliumfocus", [
+        absent(Q + "wakening/Phenocryst.pl", r"\$veliumfcous"),
+    ]),
+    ("F89", "Ail the Elder's assist list has 127051", [
+        absent(Q + "growthplane/Ail_the_Elder.lua", r"\b1270451\b"),
+    ]),
+    ("F90", "Bolli Hillfoot says the player's name", [
+        absent(Q + "twilight/Bolli_Hillfoot.pl", r"\$nameyou"),
+    ]),
 ]
 
 

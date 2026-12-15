@@ -106,6 +106,18 @@ When a fix here is accepted upstream, drop it from both files.
 | F76 | `lua_modules/achievement_quest_blightfire_welcome.lua`, `_spirits.lua`, `_champion.lua`, `achievement_quest_mesa_wand.lua` | Spell handlers cast `e.target` to NPC unchecked; on a player the mining handler reads NPC-only spawn data, which can crash the zone. | Cast only when `e.target:IsNPC()`, else an empty `NPC()`. |
 | F77 | `corathus/player.pl` | Izzik Springwidget's three dailies checked flags nothing set. | Set for 20 hours on completion, like the zone's other dailies. |
 | F78 | `hateplaneb/player.lua` | qglobal duration `"1H"` reads as zero, so the zone-in scene replayed every time. | `"H1"`. |
+| F79 | `bazaar/Keeper_of_Knowledge.pl`, `soltemple/Syllina.pl`, `neriaka/Smaka.pl`, `neriakb/Zanotix_Ixtaz.pl`, `neriakc/Mizr_N-Mar.pl`, `sharvahl/Weapons_Master_Rahoul.pl`, `sro/` and `southro/#Bratoq_Jiplup.pl`, `thurgadina/Petcas_Coldbeard.pl`, `thurgadina/Ungdin.pl`, `timorous/The_Great_Oowomp.pl`, `warslikswood/Lurking_Hopeful.pl`, `kaladimb/Nultal_Malfoot.pl`, `kaladimb/Mater.pl`, `gfaydark/Tylfon.pl`, `misty/` and `mistythicket/#a_tired_farmer.pl`, `overthere/Kurron_Ni.pl`, `shadowhaven/Bestive_Farworth.pl` | Coin was compared outside the hand-in check. The server returns coin a script does not take, so coin-only rewards were free (the coin came back), and items-plus-coin checks always failed (an item check fails while coin is left in the trade). | The coin is named in the hand-in check, exact amount. Mater, Smaka, Syllina, Lurking Hopeful, both farmers and Bestive use ProjectEQ's own fixed lines; their manual `givecash` refunds were removed. |
+| F80 | `oceanoftears/` and `oot/Assistant_Jeyular.pl` | `check_handin(\%itemcount, 14759 => 1 && $phylactory == 1)`: a mismatched stage made the required count 0, so any item ran every step (all rewards, final stage). | Stage tested before the hand-in. |
+| F81 | `poknowledge/Dieffer_Wolfhugger.pl`, `unrest/Candy_Man.pl`, `poknowledge/#Roosevelt.pl` | Summoned 24688 for Peace Be With You (124688) and 11901 for the Wand of Metacrystalline Teleportation (111901). | Six-digit ids, as in each file's item list and ProjectEQ. |
+| F82 | `corathus/player.pl` | Captain and Izzik completions called `$danika->Say`, undefined there; the script died before adding Starshatter points. | `$captain->Say` / `$izzik->Say`. |
+| F83 | `qeynos/Tralyn_Marsinger.lua` | `{item1 = (18150 or 18151)}` is just 18150 in Lua, so letters 18151 and 18154 were refused. | One check per letter (ProjectEQ's fix). |
+| F84 | `feerrott/#Emissary_Shinsere.pl` | `$mob->CastToNPC()` on an unset variable; the script died and Thugat never got hate. | Casts `$mob1` if the spawn worked and adds the player to its hate list. |
+| F85 | `sseru/#Lord_Inquisitor_Seru.pl` | Timer handler used unset `$mob` (died every time); its if/else would also have swapped him out mid-fight. | One check on `$npc` for timers 1 and 2: engaged, check again in 10 minutes; not engaged, swap in 159691 and depop. |
+| F86 | `pojustice/201438.lua` | Flame tribunal's fail timer signalled 201434 (ProjectEQ's Flame id; the Lashing tribunal here), so a timed-out trial never cleaned up or reopened. | Signals itself (201438). |
+| F87 | `potimeb/phase_two_controller.lua` | Three spawns commented Watercrafted Hunter (223148) used 223141 (assassin). | 223148, as in ProjectEQ. |
+| F88 | `wakening/Phenocryst.pl` | `$veliumfcous` typo; the "find what" line never showed. | `$veliumfocus`. |
+| F89 | `growthplane/Ail_the_Elder.lua` | Assist list had `1270451`. | `127051`. |
+| F90 | `twilight/Bolli_Hillfoot.pl` | `"$nameyou"` read an undefined variable. | `"$name you"`. |
 
 `ANDROID_TRASC.md`'s sync line was also brought up to `bdf5c716` (documentation only).
 
@@ -177,5 +189,11 @@ When a fix here is accepted upstream, drop it from both files.
   hand-in problem as F70: one Fading Green Memory can be handed in again and again
   toward the unlock. Left as is with the rest of the Froglok feature, at the owner's
   request.
+- **Archarcanist Kirstmycl's portal progress is server-wide** (`kattacastrum/` and
+  `katta/Archarcanist_Kirstmycl.pl`). `portal_task`, the key counts and `portal_wand`
+  use qglobal option 7, so the first player to finish a stage moves everyone forward,
+  later players are told "You already walk that path", and only the first player on
+  the server gets the Wand of Portal Stabilization. Option 5 would make it per
+  character. Left as is at the owner's request.
 - **580 NPCs with both a `.lua` and a `.pl`.** The `.lua` always wins. Only the pairs
   above had logic in the losing `.pl` that mattered.
