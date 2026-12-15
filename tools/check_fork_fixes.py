@@ -229,8 +229,8 @@ FIXES = [
         absent(Q + "ponightmare/player.lua", r"\bpaladin_epic >= 5|paladen_epic_pon_qglobal"),
         absent(Q + "potranquility/Miak_the_Searedsoul.lua", r"mape_epic_global"),
     ]),
-    ("F30", "Ward of Life timers in milliseconds", [
-        absent(Q + "acrylia/#Ward_of_Life.lua", r'set_timer\("9",\s*60\)|set_timer\("10",\s*2100\)'),
+    ("F30", "Ward of Life timers in milliseconds (file retired by F99)", [
+        missing(Q + "acrylia/#Ward_of_Life.lua"),
     ]),
     ("F31", "Pet aggro hook branches (gameplay)", [
         absent(Q + "global/global_npc.pl", r"IsTaunting\(\)\) \{\s*my \$ent = \$entity_list->GetMobByID\(\$entity_id\);\s*if \(\$ent\) \{\s*\$ent->AddToHateList\(\$npc->GetOwner\(\)\)"),
@@ -244,7 +244,6 @@ FIXES = [
         absent(Q + "global/St_Nicholas.pl", r'quest::ze\("'),
     ]),
     ("F34", "Lua argument counts", [
-        absent(Q + "acrylia/Khati_Sha_the_Twisted.lua", r"eq\.signal\(154054\)"),
         absent(Q + "burningwood/Entalon.lua", r"MovePC\(87,-4039,6280,-53\)"),
         absent(Q + "burningwood/player.lua", r"unique_spawn\(87155,0,0,0,3000,-259,0,0\)"),
         absent(Q + "chambersf/encounters/mpg_corruption.lua", r"MoveTo\(move_to_x, move_to_y, move_to_z\)"),
@@ -325,7 +324,6 @@ FIXES = [
         required(Q + "stillmoonb/script_init.lua", r'eq\.load_encounter\("reflections_of_silver"\)'),
     ]),
     ("F50", "Signal handlers: Acrylia grimlings (5) and Kromrif soldiers (1)", [
-        required(Q + "acrylia/154129.lua", r"function event_signal\(e\)[\s\S]*e\.signal == 5"),
         required(Q + "eastwastes/116548.pl", r"sub EVENT_SIGNAL[\s\S]*attacknpctype\(116009\)"),
         absent(Q + "eastwastes/Commander_Bahreck.lua", r"attack_npc_type\(116119\)"),
     ]),
@@ -505,6 +503,72 @@ FIXES = [
     ]),
     ("F90", "Bolli Hillfoot says the player's name", [
         absent(Q + "twilight/Bolli_Hillfoot.pl", r"\$nameyou"),
+    ]),
+    ("F91", "Fabled bosses store their base stats as strings and count the zone's expedition", [
+        absent([Q + "lua_modules/nms_fabled_toolkit.lua", Q + "soldungb/The_Fabled_Lord_Nagafen.lua"], r'SetEntityVariable\("original_\w+",\s*e\.self:Get(?:MaxHP|NPCStat)\('),
+        absent([Q + "lua_modules/nms_fabled_toolkit.lua", Q + "soldungb/The_Fabled_Lord_Nagafen.lua"], r"target:GetExpedition\(\)"),
+        present([Q + "lua_modules/nms_fabled_toolkit.lua", Q + "soldungb/The_Fabled_Lord_Nagafen.lua"], r"eq\.get_expedition\(\)"),
+    ]),
+    ("F92", "Brell's Rest: one emblem check; refused raid requests return the key", [
+        absent(Q + "brellsrest/490100.lua", r"check_turn_in\(e\.trade, \{ item1 = KEY_EMBLEM \}\)\s*and"),
+        present(Q + "lua_modules/uf_progression.lua", r"function M\.request_raid\(e, dz_def, min_level, gate, refund_item\)"),
+        absent([Q + "brellsrest/490100.lua", Q + "brellsrest/480260.lua", Q + "brellsrest/481200.lua", Q + "brellsrest/482400.lua", Q + "brellsrest/485210.lua", Q + "brellsrest/486200.lua", Q + "brellsrest/487100.lua"], r"request_raid\(e, \w+, 80, nil\)"),
+    ]),
+    ("F93", "Ring War heroes call check_turn_in(trade, required)", [
+        absent([Q + "greatdivide/#Garadain_Glacierbane.lua", Q + "greatdivide/Corbin_Blackwell.lua", Q + "greatdivide/Kargin_the_Archer.lua", Q + "greatdivide/Churn_the_Axeman.lua", Q + "greatdivide/Dobbin_Crossaxe.lua"], r"check_turn_in\(\s*e\.self\s*,\s*e\.trade"),
+    ]),
+    ("F94", "De-van Szostek tests the tome bucket against an empty string", [
+        absent(Q + "abysmal/#De-van_Szostek.lua", r'not e\.other:GetBucket\("tome_awarded"\)'),
+    ]),
+    ("F95", "Delve goblin escort compares its 'active' variable with an empty string", [
+        absent(Q + "delveb/encounters/a_goblins_escort.lua", r'not e\.self:GetEntityVariable\("active"\)|GetEntityVariable\("active"\)\s+then'),
+    ]),
+    ("F96", "Watchman Dexlin's once-per-player bucket", [
+        absent(Q + "northkarana/Watchman_Dexlin.lua", r'not e\.other:GetBucket\("drexlin_skeletons"\)'),
+        absent(Q + "northkarana/Watchman_Dexlin.lua", r'SetBucket\("drexlin_skeletons",\s*1\s*,'),
+    ]),
+    ("F97", "Steamwork gardener tests 'provoked' against an empty string", [
+        absent(Q + "mechanotus/436730.lua", r'not e\.self:GetEntityVariable\("provoked"\)'),
+    ]),
+    ("F98", "Krepp the Augurer takes five tin ore", [
+        absent(Q + "powar/Krepp_the_Augurer.lua", r"item5\s*=\s*TIN"),
+        present(Q + "powar/Krepp_the_Augurer.lua", r"eq\.handin\(\{ \[TIN\] = 5 \}\)"),
+    ]),
+    ("F99", "Khati Sha: ProjectEQ's duplicate scripts stay out of acrylia/", [
+        missing(Q + "acrylia/#Raidman.lua"),
+        missing(Q + "acrylia/#Ward_of_Death.lua"),
+        missing(Q + "acrylia/#Ward_of_Life.lua"),
+        missing(Q + "acrylia/154052.lua"),
+        missing(Q + "acrylia/154129.lua"),
+        missing(Q + "acrylia/154151.lua"),
+        missing(Q + "acrylia/154152.lua"),
+        missing(Q + "acrylia/154156.lua"),
+        missing(Q + "acrylia/154159.lua"),
+        missing(Q + "acrylia/A_Spell_Jammer.lua"),
+        missing(Q + "acrylia/Defiled_Minion.lua"),
+        missing(Q + "acrylia/Khati_Sha_the_Twisted.lua"),
+        missing(Q + "acrylia/Spiritist_Andro_Shimi.lua"),
+        missing(Q + "acrylia/WDTrpMn.lua"),
+        missing(Q + "acrylia/a_sacrifice.lua"),
+        present(Q + "acrylia/encounters/khati_sha.lua", r'e\.signal == 5 then\s*\n(?:\s*--[^\n]*\n)*\s*eq\.set_timer\("fail", 1\)'),
+    ]),
+    ("F100", "Plane of War and Seta Bakindo test conditions before taking items", [
+        absent([Q + "powar/Captain_Dulkot.lua", Q + "powar/Edmuund.lua", Q + "powar/Fletcher_Forlen.lua", Q + "powar/General_Ugor_Gronno.lua", Q + "powar/High_Strategist_Galben.lua", Q + "powar/Inquisitor_Frellum.lua", Q + "powar/Strategist_Gromluk.lua"], r"check_turn_in\(e\.trade, \{[^{}]*\}\) and "),
+        absent(Q + "qeynos2/Seta_Bakindo.pl", r"check_handin\(\\%itemcount, 27425 => 1\) &&"),
+    ]),
+    ("F101", "Fabled target check, Luggald death timer, Xebuxoruk hint", [
+        absent([Q + "permafrost/player.pl", Q + "soldungb/player.pl"], r"\$client->GetTarget\(\)->GetOrigName\(\)"),
+        absent(Q + "nadox/a_Luggald_High_Priest.lua", r"function event_death_complete\(e\)\s*\n\s*eq\.stop_timer\(e\.timer\)"),
+        absent(Q + "potimea/Xebuxoruk_Sundial.lua", r"not eq\.get_data\(hint_key\)"),
+    ]),
+    ("F102", "Staginar, Bibsy and Moodoro dialogue reachable", [
+        absent(Q + "grimling/General_Staginar.pl", r"\$signal\s*==\s*80[12]"),
+        absent(Q + "rathemtn/Bibsy_Gakdoo.pl", r"sub EVENT_ITEM[\s\S]*\$text\s*=~"),
+        absent(Q + "qeynos2/Moodoro_Finharn.lua", r"function event_signal\(e\)\s*\n\s*if\s*\(\s*e\.wp"),
+    ]),
+    ("F103", "Bloodforge despawn uses IsEngaged; Qinimi skips empty group slots", [
+        absent([Q + "kaladima/Bloodforge_Brigade.pl", Q + "kaladima/a_Bloodforge_Captain.pl"], r"sub EVENT_TIMER[\s\S]*\$combat_state"),
+        absent(Q + "qinimi/#Trigger_Qinimi_1.pl", r"GetMember\(\$count\)->GetName\(\)"),
     ]),
 ]
 
