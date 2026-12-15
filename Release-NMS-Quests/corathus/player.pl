@@ -171,7 +171,7 @@ sub EVENT_TASK_STAGE_COMPLETE
 			my $captain = $entity_list->GetMobByNpcTypeID(365144);
 			if($captain)
 			{
-				$danika->Say("Excellent soldier, your bravery is to be rewarded.");
+				$captain->Say("Excellent soldier, your bravery is to be rewarded.");
 			}
 
 			if(defined($qglobals{starshatter_points}))
@@ -215,7 +215,7 @@ sub EVENT_TASK_STAGE_COMPLETE
 			my $izzik = $entity_list->GetMobByNpcTypeID(365146);
 			if($izzik)
 			{
-				$danika->Say("Perfect! I might need more materials later so be sure to check in.");
+				$izzik->Say("Perfect! I might need more materials later so be sure to check in.");
 			}
 
 			if(defined($qglobals{starshatter_points}))
