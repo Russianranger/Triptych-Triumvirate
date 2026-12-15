@@ -33,7 +33,7 @@ function event_trade(e)
       P.set(c, "dyrg_tagged", "1")
       P.say(e, "The gems sing of the seam below. Here — Krepp's Tagging Marker. Now the tin: five chunks of the worthless ore. The mines mock everyone; show me you were mocked enough to persist.")
     end
-  elseif P.flagged(c, "dyrg_tagged") and item_lib.check_turn_in(e.trade, { item1 = TIN, item2 = TIN, item3 = TIN, item4 = TIN, item5 = TIN }) then
+  elseif P.flagged(c, "dyrg_tagged") and eq.handin({ [TIN] = 5 }) then -- check_turn_in reads only item1-item4, so it took four
     e.other:SummonItem(MARK)
     P.set(c, "dyrg_mark", "1")
     P.say(e, "Five mockings, five marks. You delve like the old ones delved. Take the Mark of Rallos Zek back to Dyrginal — but do not click it until you are ready to meet what answers.")
