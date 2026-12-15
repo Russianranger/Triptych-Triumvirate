@@ -661,6 +661,11 @@ function evt_wdtrpmn_signal(e)
 	elseif e.signal == 11 then
 		death_seal = true;
 		WardCheck();
+	elseif e.signal == 5 then
+		-- A spiritist died (evt_shimi/evt_resan_death_complete): the event has failed.
+		-- ProjectEQ's WDTrpMn.lua used to answer this by depopping; it is retired
+		-- (.disabled/acrylia_legacy), so run this encounter's own failure clean-up.
+		eq.set_timer("fail", 1);
 	end
 end
 
