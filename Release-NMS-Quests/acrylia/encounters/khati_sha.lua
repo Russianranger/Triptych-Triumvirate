@@ -421,7 +421,7 @@ end
 
 function evt_defiled_minion_combat(e)
 	if e.joined then
-		eq.set_timer("combat check", 15 * 1000);
+		eq.set_timer("combat_check", 15 * 1000); -- the handler tests "combat_check"
 		eq.set_timer("leash", 1);
 	end
 end
