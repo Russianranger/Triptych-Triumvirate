@@ -97,6 +97,15 @@ When a fix here is accepted upstream, drop it from both files.
 | F67 | `gunthak/a_deadly_skeletal_sailor.lua`, `a_savage_skeletal_sailor.lua`, `a_vicious_skeleton.lua` | Cast the killer to Client unchecked, and tested `GetGlobal(...)`, which returns the true string "Undefined" when unset, so spirits spawned for anyone. | Pet kills credit the owner, non-players are skipped, and the flag must be `"1"`. Gameplay change: spirits only appear for players on the Millius quests. |
 | F68 | `crystallos/446205.lua` | `SetTargetable(1)`: the binding accepts only a boolean, so the call failed. | `SetTargetable(true)`. |
 | F69 | `lua_modules/npc_ext.lua` | `RandomRoam` compared `IsEngaged()` (a boolean) with 1 and called `math.random(high, low)`. | `not self:IsEngaged()` and low-to-high bounds, as in ProjectEQ. |
+| F70 | `tox/Emil_Parsini.pl`, `poknowledge/Dieffer_Wolfhugger.pl`, `kithicor/A_Silly_Puppet.pl`, `kithicor/Cathil.pl`, `poknowledge/Illis_Taberish.pl`, `lavastorm/27097.lua`, `27098.lua`, `v1/Chieftain_Relae_Aderi.lua`, `v1/Commander_Zaerr_Ty-Dar.lua` | Hand-ins tested `$itemcount` or cleared `e.trade` slots but never took the items through the hand-in check, so the server (`Items:AlwaysReturnHandins`) handed them back after the reward and the reward could be repeated. | `plugin::check_handin` / `item_lib.check_turn_in` take exactly what was accepted. |
+| F71 | `valdeholm/Wraithguard_Heimgul.pl` | Marks came back (repeatable +50 faction); "paid" stored under `$userid` with expiry `'0'` ("expire now"). | Takes three marks; flag keyed by `$charid`, no expiry. |
+| F72 | `steppes/#Portal_of_War.pl` | Fragments came back, so one set restarted the raid at will and added mobs while it ran. | Takes one of each fragment; refuses (and returns them) while the portal is active. |
+| F73 | `kattacastrum/Archarcanist_Kirstmycl.pl` | Keys came back, and one key handed in nine times completed the nine-key step. | Each key is taken and counted once (`portal_keyset_<stage>`). |
+| F74 | `poknowledge/Edmund_Strangeways.pl` | Items came back; lockout, grave count and Hunt progress were global buckets shared by every player. | Takes the flesh and shovel; the three counters are character buckets. |
+| F75 | `corathus/#Velog.pl`, `corathus/a_reprogrammed_armored_clockwork.pl`, `acrylia/encounters/khati_sha.lua`, `northkarana/#a_plains_dragon.lua`, `swampofnohope/#a_swamp_dragon.lua` | Timer names misspelled between set, stop and handler (runaway damage, endless spark spawns, minions never reset, mid-fight depop check). | Names corrected. |
+| F76 | `lua_modules/achievement_quest_blightfire_welcome.lua`, `_spirits.lua`, `_champion.lua`, `achievement_quest_mesa_wand.lua` | Spell handlers cast `e.target` to NPC unchecked; on a player the mining handler reads NPC-only spawn data, which can crash the zone. | Cast only when `e.target:IsNPC()`, else an empty `NPC()`. |
+| F77 | `corathus/player.pl` | Izzik Springwidget's three dailies checked flags nothing set. | Set for 20 hours on completion, like the zone's other dailies. |
+| F78 | `hateplaneb/player.lua` | qglobal duration `"1H"` reads as zero, so the zone-in scene replayed every time. | `"H1"`. |
 
 `ANDROID_TRASC.md`'s sync line was also brought up to `bdf5c716` (documentation only).
 
@@ -164,5 +173,9 @@ When a fix here is accepted upstream, drop it from both files.
 - **Tower of Frozen Shadow "Sixth Floor" branch** repeats the fifth floor's door ids
   and can never run. It is harmless: the Large Metal Key it checks is already handled
   by the door 157 branch.
+- **`bazaar/` and `fearplane/A_Fading_Ally.pl`** (Froglok unlock) have the same
+  hand-in problem as F70: one Fading Green Memory can be handed in again and again
+  toward the unlock. Left as is with the rest of the Froglok feature, at the owner's
+  request.
 - **580 NPCs with both a `.lua` and a `.pl`.** The `.lua` always wins. Only the pairs
   above had logic in the losing `.pl` that mattered.

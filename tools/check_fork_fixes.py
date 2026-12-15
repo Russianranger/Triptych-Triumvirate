@@ -405,6 +405,48 @@ FIXES = [
         absent(Q + "lua_modules/npc_ext.lua", r"IsEngaged\(\)\s*~=\s*1"),
         absent(Q + "lua_modules/npc_ext.lua", r"math\.random\(posx,\s*negx\)"),
     ]),
+    ("F70", "Hand-ins take what they accept (Emil, Dieffer, Puppet, Cathil, Illis, Lavastorm DoN)", [
+        absent(Q + "tox/Emil_Parsini.pl", r"if\(\$itemcount\{18833\}\s*==\s*1\)"),
+        required(Q + "poknowledge/Dieffer_Wolfhugger.pl", r"check_handin\(\\%itemcount, 85062 => 1\)"),
+        absent(Q + "poknowledge/Dieffer_Wolfhugger.pl", r"if\(\$itemcount\{85062\} && \$random_result"),
+        required(Q + "kithicor/A_Silly_Puppet.pl", r"check_handin\(\\%itemcount, 85062 => 1\)"),
+        required(Q + "kithicor/Cathil.pl", r"check_handin\(\\%itemcount, 3001014 => 1\)"),
+        required(Q + "poknowledge/Illis_Taberish.pl", r"check_handin\(\\%itemcount, 3001011 => 4\)"),
+        required([Q + "lavastorm/27097.lua", Q + "lavastorm/27098.lua", Q + "lavastorm/v1/Chieftain_Relae_Aderi.lua", Q + "lavastorm/v1/Commander_Zaerr_Ty-Dar.lua"], r"item_lib\.check_turn_in\(e\.trade, \{item1 = item_id\}\)"),
+    ]),
+    ("F71", "Wraithguard Heimgul takes the marks; flag per character", [
+        absent(Q + "valdeholm/Wraithguard_Heimgul.pl", r"valdeholm_bypass_heimgul_\$userid"),
+        required(Q + "valdeholm/Wraithguard_Heimgul.pl", r"check_handin\(\\%itemcount, 67999 => 3\)"),
+    ]),
+    ("F72", "Portal of War takes one of each fragment", [
+        required(Q + "steppes/#Portal_of_War.pl", r"check_handin\(\\%itemcount, 87206 => 1, 87207 => 1, 87208 => 1\)"),
+    ]),
+    ("F73", "Archarcanist Kirstmycl takes and counts each key once", [
+        required(Q + "kattacastrum/Archarcanist_Kirstmycl.pl", r"check_handin\(\\%itemcount, \$key_id => 1\)"),
+        required(Q + "kattacastrum/Archarcanist_Kirstmycl.pl", r"portal_keyset_"),
+    ]),
+    ("F74", "Edmund Strangeways takes the items; counters per character", [
+        absent(Q + "poknowledge/Edmund_Strangeways.pl", r"quest::(?:get|set)_data\('notd_"),
+        required(Q + "poknowledge/Edmund_Strangeways.pl", r"check_handin\(\\%itemcount, 3001009 => 1, 3001008 => 1\)"),
+    ]),
+    ("F75", "Timer names match between set, stop and handler", [
+        absent(Q + "corathus/#Velog.pl", r'stoptimer\("enrage"\)'),
+        absent(Q + "corathus/a_reprogrammed_armored_clockwork.pl", r'stoptimer\("spawn_spawn"\)'),
+        absent(Q + "acrylia/encounters/khati_sha.lua", r'set_timer\("combat check"'),
+        absent([Q + "northkarana/#a_plains_dragon.lua", Q + "swampofnohope/#a_swamp_dragon.lua"], r'stop_timer\("depop\)"\)'),
+    ]),
+    ("F76", "Achievement spell scripts check IsNPC before CastToNPC", [
+        absent([Q + "lua_modules/achievement_quest_blightfire_welcome.lua", Q + "lua_modules/achievement_quest_blightfire_spirits.lua", Q + "lua_modules/achievement_quest_blightfire_champion.lua", Q + "lua_modules/achievement_quest_mesa_wand.lua"], r"local n=e\.target:CastToNPC\(\)"),
+        required([Q + "lua_modules/achievement_quest_blightfire_welcome.lua", Q + "lua_modules/achievement_quest_blightfire_spirits.lua", Q + "lua_modules/achievement_quest_blightfire_champion.lua", Q + "lua_modules/achievement_quest_mesa_wand.lua"], r"e\.target:IsNPC\(\) and e\.target:CastToNPC\(\)"),
+    ]),
+    ("F77", "Corathus: Izzik's dailies set their flags", [
+        required(Q + "corathus/player.pl", r'setglobal\("corathus_scrap_daily"'),
+        required(Q + "corathus/player.pl", r'setglobal\("corathus_bolt_daily"'),
+        required(Q + "corathus/player.pl", r'setglobal\("corathus_gizmo_daily"'),
+    ]),
+    ("F78", "Plane of Hate zone-in scene duration is H1", [
+        absent(Q + "hateplaneb/player.lua", r'"hpb_zone_emote",\s*"1",\s*3,\s*"1H"'),
+    ]),
 ]
 
 
