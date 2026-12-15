@@ -38,7 +38,7 @@ function event_trade(e)
 				.. "Brell has received, not to coin alone.")
 			return
 		end
-		prog.request_raid(e, convorteum_dz, 80, nil)
+		prog.request_raid(e, convorteum_dz, 80, nil, prog.ITEM.amulet)
 		return
 	end
 	item_lib.return_items(e.self, e.other, e.trade)

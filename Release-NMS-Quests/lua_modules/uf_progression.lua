@@ -183,23 +183,29 @@ end
 
 -- Shared request flow: level gate -> caller's gate -> no active claim ->
 -- CreateExpedition + replay lockout. Returns true when the raid was made.
-function M.request_raid(e, dz_def, min_level, gate)
-    if e.other:GetLevel() < (min_level or 80) then
-        e.self:Say("Return at level " .. (min_level or 80) .. ", "
-            .. e.other:GetCleanName() .. ".")
+-- refund_item: the key the caller already took from the trade; it is handed
+-- back whenever no raid is made, so a refused request never eats the key.
+function M.request_raid(e, dz_def, min_level, gate, refund_item)
+    local function refuse(msg)
+        if refund_item then
+            e.other:SummonItem(refund_item)
+        end
+        e.self:Say(msg)
         return false
+    end
+    if e.other:GetLevel() < (min_level or 80) then
+        return refuse("Return at level " .. (min_level or 80) .. ", "
+            .. e.other:GetCleanName() .. ".")
     end
     if gate then
         local ok, why = gate(e)
         if not ok then
-            e.self:Say(why)
-            return false
+            return refuse(why)
         end
     end
     local current = e.other:GetExpedition()
     if current.valid then
-        e.self:Say("You already hold a claim to an expedition. Use it or let it lapse.")
-        return false
+        return refuse("You already hold a claim to an expedition. Use it or let it lapse.")
     end
     local dz = e.other:CreateExpedition(dz_def)
     if dz.valid then
@@ -207,8 +213,7 @@ function M.request_raid(e, dz_def, min_level, gate)
         e.self:Say("It is settled. Tell me when you are [ready].")
         return true
     end
-    e.self:Say("The way is cycling -- ask me again shortly.")
-    return false
+    return refuse("The way is cycling -- ask me again shortly.")
 end
 
 -- "ready" re-entry used by every war camp requester.

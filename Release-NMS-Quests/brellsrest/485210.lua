@@ -60,7 +60,7 @@ function event_trade(e)
 		-- say-links above steer intent, so offer whichever the raider is
 		-- flagged for (queen first -- it is the harder request).
 		if prog.has_flag(e.other, prog.FLG.hive_guardians) then
-			prog.request_raid(e, queen_dz, 80, nil)
+			prog.request_raid(e, queen_dz, 80, nil, KEY)
 			return
 		end
 		local ok, why = mission_gate(e)
@@ -69,7 +69,7 @@ function event_trade(e)
 			e.self:Say(why)
 			return
 		end
-		prog.request_raid(e, guardians_dz, 80, nil)
+		prog.request_raid(e, guardians_dz, 80, nil, KEY)
 		return
 	end
 	item_lib.return_items(e.self, e.other, e.trade)

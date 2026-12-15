@@ -48,7 +48,7 @@ function event_trade(e)
 			e.self:Say(why)
 			return
 		end
-		prog.request_raid(e, fungal_dz, 80, nil)
+		prog.request_raid(e, fungal_dz, 80, nil, KEY)
 		return
 	end
 	item_lib.return_items(e.self, e.other, e.trade)
