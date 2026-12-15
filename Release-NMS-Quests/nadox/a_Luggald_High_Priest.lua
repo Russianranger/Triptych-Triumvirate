@@ -39,5 +39,5 @@ function event_timer(e)
 end
 
 function event_death_complete(e)
-    eq.stop_timer(e.timer)
+    eq.stop_timer("ceremony") -- e.timer only exists in event_timer
 end
