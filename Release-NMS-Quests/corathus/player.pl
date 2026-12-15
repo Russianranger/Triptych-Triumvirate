@@ -207,6 +207,11 @@ sub EVENT_TASK_STAGE_COMPLETE
 
 		if($activity_id == 1)
 		{
+			# Izzik's three tasks are dailies: he checks these flags before offering them again
+			if($task_id == 500154) { quest::setglobal("corathus_scrap_daily", 1, 5, "H20"); }
+			elsif($task_id == 500155) { quest::setglobal("corathus_bolt_daily", 1, 5, "H20"); }
+			else { quest::setglobal("corathus_gizmo_daily", 1, 5, "H20"); }
+
 			my $izzik = $entity_list->GetMobByNpcTypeID(365146);
 			if($izzik)
 			{
