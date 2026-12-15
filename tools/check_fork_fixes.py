@@ -353,6 +353,58 @@ FIXES = [
     ("F56", "Plane of Hate (hateplaneb) loads the Innoruuk encounter", [
         required(Q + "hateplaneb/script_init.lua", r"eq\.load_encounter\(['\"]inny['\"]\)"),
     ]),
+    ("F57", "Tower of Frozen Shadow ports only player group members", [
+        absent(Q + "frozenshadow/player.lua", r"GetMember\(i\):CastToClient\(\)"),
+        required(Q + "frozenshadow/player.lua", r"mob_v:IsClient\(\)"),
+    ]),
+    ("F58", "Droga goblin traitor sets RegalBandBathezid", [
+        required(Q + "droga/v0/a_goblin_traitor.lua", r'eq\.set_global\("RegalBandBathezid"'),
+    ]),
+    ("F59", "Ambassador K`Ryn summons the reply letter by number", [
+        absent(Q + "oggok/Ambassador_K-Ryn.lua", r'SummonItem\("18843"\)'),
+    ]),
+    ("F60", "Inktu'Ta curse trigger compares the signal as a number", [
+        absent(Q + "inktuta/#curse_trigger.lua", r'e\.signal\s*==\s*"2"'),
+        required(Q + "inktuta/#curse_trigger.lua", r"e\.signal == 2"),
+    ]),
+    ("F61", "Random rewards are summoned, not discarded", [
+        absent([Q + "oggok/Lork.pl", Q + "kaladima/Hogunk_Ventille.pl", Q + "oceanoftears/Doran_Vargnus.pl",
+                Q + "oot/Doran_Vargnus.pl"], r"(?m)^\s*quest::ChooseRandom\("),
+    ]),
+    ("F62", "Kizrak the Tyrant matches his [ascended] link", [
+        absent(Q + "oggok/Kizrak_the_Tyrant.pl", r"how ascended\?/"),
+    ]),
+    ("F63", "Halloween spell scripts call SignalClient with one argument", [
+        absent([Q + "global/spells/11575.pl", Q + "global/spells/11658.pl", Q + "global/spells/3089.pl"],
+               r"->SignalClient\(\$\w+\s*,"),
+    ]),
+    ("F64", "No sigil-less qglobals{...} in Perl", [
+        absent(ALL_PERL, r"(?<![$%\\\w])qglobals\{"),
+    ]),
+    ("F65", "Bindarah and Uklo compare instead of using =>", [
+        absent(Q + "sharvahl/Registrar_Bindarah.pl", r"Shar_Vahl_Cit\}\s*=>\s*6"),
+        absent(Q + "rathemtn/Master_Scribe_Uklo.pl", r"\$faction\s*=>\s*9"),
+    ]),
+    ("F66", "String checks use eq, not ==", [
+        absent(Q + "lakeofillomen/Astral_Projection.pl", r'\$class\s*==\s*"Monk"'),
+        absent(Q + "mistmoore/Black_Dire.pl", r'\$class\s*==\s*"Shaman"'),
+        absent(Q + "neriakb/Morgalanth_Tal-Raeloen.pl", r"\$(?:class|race)\s*==\s*'"),
+        absent(Q + "feerrott/#druid_epic_trap.pl", r'\$PetName\s*==\s*"'),
+        absent(Q + "poknowledge/Yeril_Imsin.pl", r'\$timer\s*==\s*"despawn"'),
+    ]),
+    ("F67", "Gunthak skeletons resolve the killer and test the Millius flags", [
+        absent([Q + "gunthak/a_deadly_skeletal_sailor.lua", Q + "gunthak/a_savage_skeletal_sailor.lua", Q + "gunthak/a_vicious_skeleton.lua"], r"e\.other:CastToClient\(\)"),
+        required(Q + "gunthak/a_deadly_skeletal_sailor.lua", r'GetGlobal\("Millius_Cleric"\) == "1"'),
+        required(Q + "gunthak/a_savage_skeletal_sailor.lua", r'GetGlobal\("Millius_Cleric"\) == "1"'),
+        required(Q + "gunthak/a_vicious_skeleton.lua", r'GetGlobal\("Millius_Cleric"\) == "1"'),
+    ]),
+    ("F68", "Aerius passes a boolean to SetTargetable", [
+        absent(Q + "crystallos/446205.lua", r"SetTargetable\(1\)"),
+    ]),
+    ("F69", "NPC:RandomRoam engaged check and random bounds", [
+        absent(Q + "lua_modules/npc_ext.lua", r"IsEngaged\(\)\s*~=\s*1"),
+        absent(Q + "lua_modules/npc_ext.lua", r"math\.random\(posx,\s*negx\)"),
+    ]),
 ]
 
 

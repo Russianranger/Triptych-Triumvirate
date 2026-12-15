@@ -84,6 +84,19 @@ When a fix here is accepted upstream, drop it from both files.
 | F54 | `cshome/Mal'zeth.pl`, `cshome/Mal'zeth_V'Tide.pl` | Called a bare `ApplyWorldWideBuff()` that now lives in the TriuneOfFate plugin, so every world-buff purchase died. | `plugin::SpendTriuneOfFate($client, 5)` then `plugin::ApplyWorldWideBuff`, as in the Bazaar copy; the all-buffs branch no longer passes `1` (a one-second duration to the plugin). |
 | F55 | `crescent/#Initiate_Dakkan.pl`, `iceclad/Avatar_of_Below.pl` | A bare `ding()` killed Dakkan's reward script; the Avatar's 15-minute despawn was written as `EVENT_SIGNAL` testing `$timer`. | `quest::ding()`; `EVENT_TIMER`. |
 | F56 | `hateplaneb/script_init.lua` | `encounters/inny.lua` was never loaded, so Event_Control_Inny sat idle and Innoruuk never appeared. | Loaded, as ProjectEQ does. Gameplay change: the Innoruuk event now runs. |
+| F57 | `frozenshadow/player.lua` | `PortChars` cast every group member to Client; a mercenary or bot in the group got client-only `MovePCInstance`, which can crash the zone. | Checks `IsClient()` first, as ProjectEQ does. |
+| F58 | `droga/v0/a_goblin_traitor.lua` | Never set `RegalBandBathezid`, which the Frontier Mountains and Warsliks goblins check, so the Regal Band of Bathezid quest stalled. | Sets it after the signet hand-in (ProjectEQ #1402). |
+| F59 | `oggok/Ambassador_K-Ryn.lua` | `SummonItem("18843")`: the Lua binding takes only numbers, so the call failed after the Sealed Letter was taken. | `SummonItem(18843)`, as ProjectEQ now has it. |
+| F60 | `inktuta/#curse_trigger.lua` | Compared `e.signal` with the string `"2"`, so the reset after a wipe never ran. | `e.signal == 2`. Gameplay change: the curse event resets after a wipe. |
+| F61 | `oggok/Lork.pl`, `kaladima/Hogunk_Ventille.pl`, `oceanoftears/Doran_Vargnus.pl`, `oot/Doran_Vargnus.pl` | `quest::ChooseRandom(...)` on its own line picks a reward and throws it away. | `quest::summonitem(quest::ChooseRandom(...))`. |
+| F62 | `oggok/Kizrak_the_Tyrant.pl` | Offers `[ascended]` but matched `/how ascended?/`. | `/ascended/i`, as ProjectEQ now has it. |
+| F63 | `global/spells/11575.pl`, `11658.pl`, `3089.pl` | `SignalClient($client, N)`: `Client::SignalClient` takes one argument, so the Halloween spell scripts died before the quest step advanced. | `SignalClient(N)` (ProjectEQ fixed 11575 the same way). |
+| F64 | 9 Halloween ratter NPCs in `global/` | `qglobals{...}` without `$` calls a sub that does not exist, so each NPC died before relocating. | `$qglobals{...}`. |
+| F65 | `sharvahl/Registrar_Bindarah.pl`, `rathemtn/Master_Scribe_Uklo.pl` | `=>` typed for a comparison: anyone could ask Bindarah for the Acrylia Slate; Uklo's faction check did nothing. | Bindarah `>= 6`; Uklo `<= 9`, which keeps the author's stated choice not to block anyone. |
+| F66 | `lakeofillomen/Astral_Projection.pl`, `mistmoore/Black_Dire.pl`, `neriakb/Morgalanth_Tal-Raeloen.pl`, `feerrott/#druid_epic_trap.pl`, `poknowledge/Yeril_Imsin.pl` | String checks written with `==`, which treats any word as 0, so they always passed. | `eq` (case-insensitive where `$class`/`$race` are compared with lower case) or a regex. Gameplay change: the class/race gates apply again. |
+| F67 | `gunthak/a_deadly_skeletal_sailor.lua`, `a_savage_skeletal_sailor.lua`, `a_vicious_skeleton.lua` | Cast the killer to Client unchecked, and tested `GetGlobal(...)`, which returns the true string "Undefined" when unset, so spirits spawned for anyone. | Pet kills credit the owner, non-players are skipped, and the flag must be `"1"`. Gameplay change: spirits only appear for players on the Millius quests. |
+| F68 | `crystallos/446205.lua` | `SetTargetable(1)`: the binding accepts only a boolean, so the call failed. | `SetTargetable(true)`. |
+| F69 | `lua_modules/npc_ext.lua` | `RandomRoam` compared `IsEngaged()` (a boolean) with 1 and called `math.random(high, low)`. | `not self:IsEngaged()` and low-to-high bounds, as in ProjectEQ. |
 
 `ANDROID_TRASC.md`'s sync line was also brought up to `bdf5c716` (documentation only).
 
@@ -138,5 +151,18 @@ When a fix here is accepted upstream, drop it from both files.
 - **PoK "signal Qadar" lines** (`Tratlan_Jowyr` and six other ProjectEQ scripts)
   signal 202273, which is now #Geboron and has no signal handler. Tratlan's
   `EVENT_ENTER` also has no proximity. Harmless flavor.
+- **Plane of Air Pherlondien/Stormrider scripts.** This repo's own `poair/215446.pl`,
+  `215448.pl`, `215002.pl`, `215013.pl` and `215014.pl` run beside ProjectEQ's
+  `#Air_Trigger.pl` flow. `215448.pl` is looked up before `#Pherlondien_Clawpike.lua`
+  (ID scripts come first), so his blur mechanics and the death signal to
+  `#Air_Trigger` never run, and `my $airtrigger = (215013,215014,215002)` keeps only
+  215002, so the Stormrider priest can spawn before all three triggers die. Which
+  version to keep is a design call.
+- **Throne of Heroes and Gate redirects** (`global/spells/9177.pl`, `36.pl`) send RoF2
+  clients to guild lobby instance 5 (and Gate to Nektulos instance 1). ProjectEQ
+  removed both as bugs in 2023/2024. Fine only if those instances exist here.
+- **Tower of Frozen Shadow "Sixth Floor" branch** repeats the fifth floor's door ids
+  and can never run. It is harmless: the Large Metal Key it checks is already handled
+  by the door 157 branch.
 - **580 NPCs with both a `.lua` and a `.pl`.** The `.lua` always wins. Only the pairs
   above had logic in the losing `.pl` that mattered.
