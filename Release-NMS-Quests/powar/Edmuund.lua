@@ -48,7 +48,7 @@ end
 function event_trade(e)
   local c = e.other
   local stage = edmuund_stage(c)
-  if item_lib.check_turn_in(e.trade, { item1 = HEART, item2 = HEART, item3 = HEART, item4 = HEART }) and stage == 1 then
+  if stage == 1 and item_lib.check_turn_in(e.trade, { item1 = HEART, item2 = HEART, item3 = HEART, item4 = HEART }) then
     P.set(c, "edmuund_stage", "2")
     e.other:SummonItem(DISPLAY_CASE)
     P.say(e, "Four hearts, heavy as the war. Here is my old display case - fill it with four Champion Blades from a Gindan Champion's rack and bring the filled case back to me. A giant collects, it is true. Even ones who lose their wars.")
@@ -58,11 +58,11 @@ function event_trade(e)
     e.other:SummonItem(SEALED_CASE)
     P.set(c, "edmuund_stage", "3")
     P.say(e, "The blades fit like they never left. Sealed, and mine again - keep it safe. Now the debt, as I said: Gorod's Medallion and Aelfgir's Signet Ring - an Icecore in the Plane of Nightmare wears them both.")
-  elseif item_lib.check_turn_in(e.trade, { item1 = MEDALLION, item2 = SIGNET_RING, item3 = SEALED_CASE }) and stage == 3 then
+  elseif stage == 3 and item_lib.check_turn_in(e.trade, { item1 = MEDALLION, item2 = SIGNET_RING, item3 = SEALED_CASE }) then
     P.set(c, "edmuund_stage", "4")
     e.other:SummonItem(EDMUUNDS_MESSAGE)
     P.say(e, "Gorod's medallion, home at last, and my case with it. One more errand, and it is the strangest: carry my message to Soke of Storms in the blacksmith depths of the Plane of Tactics. He will make you earn the reply.")
-  elseif item_lib.check_turn_in(e.trade, { item1 = EDMUUNDS_MESSAGE, item2 = SOKES_MISSIVE }) and stage == 4 then
+  elseif stage == 4 and item_lib.check_turn_in(e.trade, { item1 = EDMUUNDS_MESSAGE, item2 = SOKES_MISSIVE }) then
     P.set(c, "edmuund_stage", "0")
     eq.unique_spawn(P.NPC.edmuund_bold, 0, 0, e.self:GetX() - 30, e.self:GetY() - 30, e.self:GetZ(), 0)
     e.self:Emote("reads the missive, bellows with laughter, and strides out of the room.")
