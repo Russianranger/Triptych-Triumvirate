@@ -16,7 +16,7 @@ sub EVENT_SAY {
 }
 
 sub EVENT_ITEM {
-	if ($itemcount{85062} >= 1 && quest::is_content_flag_enabled('peq_halloween') && !quest::istaskactive(620017)) {
+	if ($itemcount{85062} >= 1 && quest::is_content_flag_enabled('peq_halloween') && !quest::istaskactive(620017) && plugin::check_handin(\%itemcount, 85062 => 1)) {
 		quest::assigntask(620017);
 		quest::say("*The puppet's jaw clacks wildly* ONCE UPON A TIME the Void Legion came for Rivervale - and HERE THEY COME! Repel them! WAVE AFTER WAVE! And mind the one with the big hat!");
 		quest::signal(1500200084, 1);

@@ -18,7 +18,7 @@ sub EVENT_SAY {
 }
 
 sub EVENT_ITEM {
-	if ($itemcount{3001014} >= 1 && quest::istaskactive(620017)) {
+	if ($itemcount{3001014} >= 1 && quest::istaskactive(620017) && plugin::check_handin(\%itemcount, 3001014 => 1)) {
 		quest::updatetaskactivity(620017, 3, 1);
 		quest::say("The Artifact of the Legion... and the tale ends the way Bristlebane likes them - the little folk still standing. Go on, tell Zigan Ribshard in the Plane of Knowledge what you saw. Wear a face that isn't yours when you do.");
 	}

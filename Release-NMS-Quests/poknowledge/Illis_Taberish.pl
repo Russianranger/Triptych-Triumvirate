@@ -21,7 +21,7 @@ sub EVENT_SAY {
 }
 
 sub EVENT_ITEM {
-	if ($itemcount{3001011} >= 4 && quest::istaskactive(620015)) {
+	if ($itemcount{3001011} >= 4 && quest::istaskactive(620015) && plugin::check_handin(\%itemcount, 3001011 => 4)) {
 		quest::updatetaskactivity(620015, 1, 1);
 		quest::say("Four shards, still warm. Here - the bat's form, so you may slip away the way they do.");
 	}
