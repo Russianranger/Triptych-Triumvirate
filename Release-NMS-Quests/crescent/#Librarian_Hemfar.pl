@@ -5,6 +5,35 @@
 # NMS: keeps the full in-script charm/artifact system (the reconstruction's
 # plugin::achievement_lore_* calls reference a plugin its repo does not ship)
 # and adds the mesa savage-beast hint from the reconstructed 394227.pl.
+#
+# Fork fix (FORK_FIXES.md F05). This NPC has quest globals switched off in the
+# database (npc_types.qglobal = 0), so %qglobals is always empty in its events.
+# The Charm of Lore state is per character and now lives in character data
+# buckets; an older charm_of_lore global is still honoured where quest globals
+# are switched on. Artifacts are only taken from an enrolled player, each
+# distinct artifact counts once, and anything not taken goes back through the
+# server's hand-in return. Task 3666 tracks its own deliveries in a fixed order,
+# so it is not used as the count.
+
+my %LORE_ARTIFACT = map { $_ => 1 } (58715 .. 58750, 58767);
+my $LORE_CHARM = 53505;
+
+sub lore_enrolled {
+  return $client->GetBucket("charm_of_lore") ne "" || defined($qglobals{charm_of_lore});
+}
+
+# Distinct artifact ids this character has turned in.
+sub lore_seen {
+  return map { $_ => 1 } grep { /^\d+$/ } split(/,/, $client->GetBucket("charm_of_lore_artifacts"));
+}
+
+# A count kept in the old global has no ids behind it, so it is a floor, never added to.
+sub lore_count {
+  my $seen = shift;
+  my $legacy = $qglobals{charm_of_lore_count} || 0;
+  my $count = scalar(keys %{$seen});
+  return $count > $legacy ? $count : $legacy;
+}
 
 sub EVENT_SAY {
   if ($text=~/hail/i) {
@@ -21,12 +50,15 @@ sub EVENT_SAY {
   }
   if ($text=~/aid/i) {
     quest::say("Yes, indeed. I have been given a sight-gift from Lady Keikolin. In many artifacts I can see within them and through the eyes of those they belonged to. It allows me to create a history that will become part of this library. Should you find any artifacts in the surrounding lands, bring them to me and I shall reward you and be able to add to the [" . quest::saylink("volumes") . "] of our great library.");
-    if (!defined($qglobals{charm_of_lore})) {
+    if (!lore_enrolled()) {
       quest::say("Take this charm, $name. As you bring me artifacts from across the Serpent's Spine, it will grow in power.");
       quest::emote("carefully presses a warm, humming charm into your hand.");
-      quest::summonitem(53505); # Serpent Seeker's Charm of Lore
-      quest::setglobal("charm_of_lore", 1, 5, "F");
-      quest::setglobal("charm_of_lore_count", 0, 5, "F");
+      quest::summonitem($LORE_CHARM); # Serpent Seeker's Charm of Lore
+      $client->SetBucket("charm_of_lore", 1);
+    }
+    elsif (!$client->CountItem($LORE_CHARM)) {
+      quest::say("Lost your charm, $name? Take another. The histories you have brought me are kept in my volumes, not in the charm.");
+      quest::summonitem($LORE_CHARM);
     }
     if (!quest::istaskactive(3666) && !quest::istaskcompleted(3666)) {
       quest::assigntask(3666);
@@ -39,8 +71,9 @@ sub EVENT_SAY {
     quest::say("There are many creatures present and past that lived in these mountains, including the ogres that once lived in this very city. What exactly happened to them and their kind is somewhat of a mystery, but given time and the right artifacts, we shall learn more. I can reward you if you bring artifacts to me. Then, you may ask what [" . quest::saylink("lore") . "] and legend is available as people bring me artifacts and I can share the history with you when it is scribed.");
   }
   if ($text=~/charm/i) {
-    if (defined($qglobals{charm_of_lore})) {
-      my $count = defined($qglobals{charm_of_lore_count}) ? $qglobals{charm_of_lore_count} : 0;
+    if (lore_enrolled()) {
+      my %seen = lore_seen();
+      my $count = lore_count(\%seen);
       quest::say("Your Charm of Lore has absorbed $count artifact" . ($count == 1 ? "" : "s") . " so far. Bring me more and it will grow stronger.");
     }
     else {
@@ -67,28 +100,38 @@ sub EVENT_TIMER {
 }
 
 sub EVENT_ITEM {
-  my @artifacts = (58715, 58716, 58717, 58718, 58719, 58720, 58721, 58722, 58723, 58724,
-                   58725, 58726, 58727, 58728, 58729, 58730, 58731, 58732, 58733, 58734,
-                   58735, 58736, 58737, 58738, 58739, 58740, 58741, 58742, 58743, 58744,
-                   58745, 58746, 58747, 58748, 58749, 58750, 58767);
-  for my $a (@artifacts) {
-    if (plugin::check_handin(\%itemcount, $a => 1)) {
+  my @offered = sort { $a <=> $b } grep { $LORE_ARTIFACT{$_} } keys %itemcount;
+  if (@offered && !lore_enrolled()) {
+    # Nothing is taken before enrolment; the server hands the artifacts back.
+    quest::say("Ask me how you may [" . quest::saylink("aid") . "] in my work first, $name, and then I will gladly take your artifacts.");
+  }
+  elsif (@offered) {
+    my %seen = lore_seen();
+    my $before = lore_count(\%seen);
+    my $added = 0;
+    foreach my $artifact (@offered) {
+      if ($seen{$artifact}) {
+        quest::say("I have already scribed the story of that artifact, $name. Keep it.");
+        next;
+      }
+      next unless plugin::check_handin(\%itemcount, $artifact => 1);
+      $seen{$artifact} = 1;
+      $added++;
       quest::say("Well done, $name! This is a treasure. Your keen eye will put another volume on the shelf of our library!");
       quest::emote("holds the item tightly as his eyelids flutter and close. He runs a hand over the artifact and then slowly opens his eyes. 'This has quite a story to tell. I shall scribe it.'");
-      if (defined($qglobals{charm_of_lore})) {
-        my $count = (defined($qglobals{charm_of_lore_count}) ? $qglobals{charm_of_lore_count} : 0) + 1;
-        quest::setglobal("charm_of_lore_count", $count, 5, "F");
-        $client->AddLevelBasedExp(5, 0);
-        if ($count % 5 == 0) {
-          quest::say("Your Charm of Lore pulses warmly as the history it holds deepens.");
-        }
-        if ($count >= 37 && !quest::checktitle(4102)) {
-          quest::enabletitle(4102);
-          quest::say("Incredible, $name! Every relic of the Serpent's Spine now has its volume on our shelves. The Guild would name you a Cartographer for this.");
-          quest::emote("presses a freshly inked map into your hands and bows deeply.");
-        }
+      $client->AddLevelBasedExp(5, 0);
+    }
+    if ($added) {
+      $client->SetBucket("charm_of_lore_artifacts", join(",", sort { $a <=> $b } keys %seen));
+      my $count = lore_count(\%seen);
+      if (int($count / 5) > int($before / 5)) {
+        quest::say("Your Charm of Lore pulses warmly as the history it holds deepens.");
       }
-      last;
+      if ($count >= 37 && !quest::checktitle(4102)) {
+        quest::enabletitle(4102);
+        quest::say("Incredible, $name! Every relic of the Serpent's Spine now has its volume on our shelves. The Guild would name you a Cartographer for this.");
+        quest::emote("presses a freshly inked map into your hands and bows deeply.");
+      }
     }
   }
   plugin::return_items(\%itemcount);
