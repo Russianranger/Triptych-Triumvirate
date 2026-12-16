@@ -38,7 +38,7 @@ sub EVENT_TIMER {
 			quest::stoptimer("deliver_gifts");
 			quest::stoptimer("roam");
 			quest::doanim(43);
-			$npc->CastSpell(15911, $caster_id);
+			$npc->CastSpell(15911, $npc->GetID());
 			quest::depop_withtimer();
 		}
 	}
@@ -52,7 +52,7 @@ sub EVENT_TIMER {
 sub Give_Gifts {
 	quest::ze(0, "St. Nicholas says, 'Ho ho ho!  Merry Christmas!'");
 	quest::doanim(43);
-	$npc->CastSpell(15911, $caster_id);
+	$npc->CastSpell(15911, $npc->GetID());
 	my $random = int(rand(4)) + 1;
 	if ($random == 4) {
 		quest::creategroundobject(quest::ChooseRandom(32567, 32567, 32567, 88364), $x + 5, $y + 5, $z - 2, 0);
