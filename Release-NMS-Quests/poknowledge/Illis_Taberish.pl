@@ -21,7 +21,11 @@ sub EVENT_SAY {
 }
 
 sub EVENT_ITEM {
-	if ($itemcount{3001011} >= 4 && quest::istaskactive(620015) && plugin::check_handin(\%itemcount, 3001011 => 4)) {
+	# Task gate first, then the native hand-in check decides the quantity
+	# (FORK_FIXES.md F70). It counts a stack's charges, while %itemcount counts
+	# occupied slots: Custom:UseNMSItemMutations gives stackable items a stack
+	# of 100, so four shards in one stack read as 1 here.
+	if (quest::istaskactive(620015) && plugin::check_handin(\%itemcount, 3001011 => 4)) {
 		quest::updatetaskactivity(620015, 1, 1);
 		quest::say("Four shards, still warm. Here - the bat's form, so you may slip away the way they do.");
 	}
