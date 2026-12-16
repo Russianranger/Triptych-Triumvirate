@@ -31,11 +31,14 @@ function event_hp(e)
     if hp <= t[1] and not waves_done[t[1]] then
       waves_done[t[1]] = true
       local x, y, z = e.self:GetX(), e.self:GetY(), e.self:GetZ()
+      -- Each wave adds its full count (1, 1, 2, then 3: seven at most over
+      -- the fight). unique_spawn reused a living guard of the same type, so
+      -- a big drop through several thresholds gave two guards, not seven.
       for i = 1, t[2] do
         if i % 2 == 0 then
-          eq.unique_spawn(P.NPC.blood, 0, 0, x + 15 + i * 5, y + 15, z, 0)
+          eq.spawn2(P.NPC.blood, 0, 0, x + 15 + i * 5, y + 15, z, 0)
         else
-          eq.unique_spawn(P.NPC.honor, 0, 0, x - 15 - i * 5, y + 15, z, 0)
+          eq.spawn2(P.NPC.honor, 0, 0, x - 15 - i * 5, y + 15, z, 0)
         end
       end
       e.self:Emote("signals, and the shrine's guards answer!")
@@ -44,6 +47,21 @@ function event_hp(e)
   arm_next_wave()
 end
 
+-- On a wipe the fight starts over: the guards go, Drelg heals and the waves
+-- re-arm, so a second attempt gets every wave (only the guards timer's pair
+-- comes back while he waits).
+function event_combat(e)
+  if not e.joined then
+    eq.depop_all(P.NPC.honor)
+    eq.depop_all(P.NPC.blood)
+    waves_done = {}
+    e.self:SetHP(e.self:GetMaxHP())
+    arm_next_wave()
+  end
+end
+
+-- Deliberate cap: the timer keeps one honor guard and one blood guard up and
+-- adds nothing while a guard of that type is alive.
 function event_timer(e)
   if e.timer == "guards" then
     local x, y, z = e.self:GetX(), e.self:GetY(), e.self:GetZ()
