@@ -1,3 +1,4 @@
+-- Named by NPC id (fork fix F122): as Spiritseeker_Nadox.lua it never loaded, because no NPC has that name.
 -- Static Version
 
 function event_signal(e)
