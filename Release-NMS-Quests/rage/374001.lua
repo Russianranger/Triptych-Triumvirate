@@ -5,9 +5,6 @@
 -- aggregate task 303198 stays available to players already carrying it.
 local por = require("por_helper");
 
-local trophy_ids = {};
-for _, entry in ipairs(por.trophy_tasks) do trophy_ids[entry[1]] = true; end
-
 local function on_duty(c, npc)
 	return por.can_offer(c, npc, 374, 374001, 105981, 70);
 end
@@ -57,9 +54,6 @@ function event_say(e)
 	end
 end
 
-function event_task_complete(e)
-	if not trophy_ids[e.task_id] then return; end
-	local c = e.other;
-	if not c or not c.valid then return; end
-	pay_trophy(c, e.task_id);
-end
+-- (Fork fix F127: an event_task_complete handler here paid the trophy. That
+-- event only reaches player scripts, so it never ran; the catch-up at the top of
+-- event_say pays it, and the dead handler was removed.)
