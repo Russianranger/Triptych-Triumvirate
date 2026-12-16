@@ -49,10 +49,12 @@ again. Run each once on every database, and again after re-importing
 |------|-----|--------------|
 | `2026_12_16_mechanotus_mansion_door_id.sql` | F26 | Moves the Majestic Mansion door in Mechanotus from `doorid` 300 (truncated to 44, `OBJ_HANDLE_B`) to the unused id 120. Does nothing if the door already moved or if a local edit already uses 120. |
 | `2026_12_16_perl_npc_qglobals.sql` | F123 | Sets `npc_types.qglobal = 1` on the 33 NPCs whose Perl scripts read `%qglobals` (the file lists them with their scripts). Only switches the flag on. Restart the zones afterwards: NPC types are cached when a zone boots. |
+| `2026_12_16_item_script_ids.sql` | F133 | Sets `items.scriptfileid = 0` on the seven items whose `script_<id>` file does not exist (the file lists them), so their item-id scripts load. Skips an item that has since been given a charm file. Restart the server afterwards: item data is loaded into shared memory when it starts. |
 
 ```
 mariadb -u <user> -p <database> < Release-NMS-Server/utils/sql/fork/2026_12_16_mechanotus_mansion_door_id.sql
 mariadb -u <user> -p <database> < Release-NMS-Server/utils/sql/fork/2026_12_16_perl_npc_qglobals.sql
+mariadb -u <user> -p <database> < Release-NMS-Server/utils/sql/fork/2026_12_16_item_script_ids.sql
 ```
 
 ## Deploying
@@ -69,12 +71,12 @@ F122 and F124 rename scripts the server never loaded (for example
 is `halas/1120002000.lua`). A copy leaves the old names behind; they still never
 load, so they are harmless, but the same sync removes them.
 
-Seven server sources change: `zone/attack.cpp` (F17), `zone/client_packet.cpp`
+Eight server sources change: `zone/attack.cpp` (F17), `zone/client_packet.cpp`
 (F19), `zone/bot_commands/pickpocket.cpp` (F20, comments only), `zone/effects.cpp`
-(F18), `zone/lua_general.cpp` (F43), `zone/npc.cpp` (F38) and
-`common/shroud/aa_preview.h` (F44). Copying scripts does not deploy them; rebuild
-the zone server (`build_server.bat`, or `rebuild_server.bat` for an existing
-`Build` folder).
+(F18), `zone/lua_general.cpp` (F43), `zone/npc.cpp` (F38),
+`common/shroud/aa_preview.h` (F44) and `common/item_instance.cpp` (F131). Copying
+scripts does not deploy them; rebuild the server (`build_server.bat`, or
+`rebuild_server.bat` for an existing `Build` folder).
 
 ## Behavior fixtures
 
@@ -83,10 +85,10 @@ logic. They run the fork's own files against mocks:
 
 | Folder | Covers | Needs |
 |--------|--------|-------|
-| `lua/` | F13, F23, F26, F27/F100, F36, F39, F48, F57, F67, F98, F99, F111, F114-F117, F120, F121, F125 (`eqmock.lua` stands in for the quest API) | `luajit`, `lua5.1`, `lua5.4` or `lua` (or `--lua PATH`, or `FORK_FIXTURES_LUA`) |
-| `perl/` | F05, F15 (Morvain), F73, F112 (with F77/F82), F113, F125 (Tenish, Kimem Saydel, the guild summons, the Elder Priest of Discord) | `perl` |
-| `cpp/` | F19 (`CheckAugmentSocket`), F38/F79/F70 (`NPC::CheckHandin`), F44 (`aa_preview.h`), compiled on their own from the server source | `g++` or `clang++` (C++20) |
-| `sql/` | F26 door SQL and F123 quest-global SQL on the release rows | Python's `sqlite3` |
+| `lua/` | F13, F23, F26, F27/F100, F36, F39, F48, F57, F67, F98, F99, F111, F114-F117, F120, F121, F125, F132-F136 (`eqmock.lua` stands in for the quest API) | `luajit`, `lua5.1`, `lua5.4` or `lua` (or `--lua PATH`, or `FORK_FIXTURES_LUA`) |
+| `perl/` | F05, F15 (Morvain), F73, F112 (with F77/F82), F113, F125 (Tenish, Kimem Saydel, the guild summons, the Elder Priest of Discord), F135 (new Toxxulia's player script) | `perl` |
+| `cpp/` | F19 (`CheckAugmentSocket`), F38/F79/F70 (`NPC::CheckHandin`), F44 (`aa_preview.h`), F131 (`ItemInstance` scaling), compiled on their own from the server source | `g++` or `clang++` (C++20) |
+| `sql/` | F26 door SQL, F123 quest-global SQL and F133 item-script SQL on the release rows | Python's `sqlite3` |
 
 ```
 python3 tools/fork_fixtures/run_fixtures.py
@@ -229,6 +231,12 @@ fixture passes, and all but the shroud one fail on `main` before these fixes.
 | F128 | `uqua/Tqiv_Araxt_the_Enraged.lua`, `Tqiv_Qukret_the_Furious.lua` | `if is_name_spawned` tested an object that is never nil, so each placeholder swapped itself for its # named five seconds after spawning. The placeholders (292077, 292078) do not spawn in the release database, so this was latent. Same in ProjectEQ. | `.valid`. |
 | F129 | `skyshrine/#Supreme_Laochsmith_Psorin.pl`, `runnyeye/a_slime_mold.pl`, `greatdivide/Fergul_Frostsky.lua` | Item 202610 for the Legendary Frostreaver token, NPC 11188 for the slime mold's sporeling and NPC 118333 for Fergul's quest version do not exist. | 2002610 (the Legendary crown, as the sibling rewards show), 11164 (as `a_pile_of_mold.lua` uses), 118207 (#Fergul_Frostsky). |
 | F130 | `acrylia/encounters/burrower.lua` (guard only) | The EQMacEmu Burrower port is not loaded, which is just as well: its ids 154011-154017 are grimlings and skeletons in this database. | The checker fails if anything in `acrylia/` loads it; remap the ids first (see below), then retire this check. |
+| F131 | `Release-NMS-Server/common/item_instance.cpp` (`ItemInstance::Initialize`) | An item with a charm file id has its stats multiplied by a scale that only a charm script sets, and the scale started at 0. 2,847 items in the release database have a charm id and no charm script; 379 of them can be obtained (216 cultural charms such as Simple Charm of Physical Adaptation, 68 jewelcraft gems, 17 chest emblems sold by merchants, Wanderer's Whistle, Diabolic Chime and others), and the server counted none of their stats and refused their click effects. Bots never run charm scripts, so no charm gave a bot anything. Same in ProjectEQ. | Scaling items start at full scale (10000); a charm script still sets its own scale on the next scaling pass. Gameplay change: those items, and every charm a bot wears, now give their listed stats. |
+| F132 | `lua_modules/sod_raids.lua` (`scale_hard`) | Hard mode raised a boss's max HP by half on every pull, and a wipe and reset never put it back, so each attempt stacked another 50% (`discord` 478717-478719, `bertoxtemple`, `discordtower`, `korascian`, `oceangreenhills`, `oldkithicor`, `rathechamber` 478715 and 478716). | The boss's own max HP is kept in an entity variable the first time, and every pull scales from it. |
+| F133 | `Release-NMS-Server/utils/sql/fork/2026_12_16_item_script_ids.sql` (new) | The server names an item's script `script_<scriptfileid>` when that id is not 0, so the item-id scripts written for seven items never loaded: Mark of Vergalid (the Mark route into the Ashengate wings; beating Vergalid still qualified), Ashen Incubator (the drake-capture task 920370), Guardian Expediator Mark I-IV (floor teleports; nothing hands them out in this database yet) and the Bloodwolf Spirit Pouch's hint. Mark of Vergalid shares `script_32767` with 12,020 items, so renaming the script cannot fix it. | One-off SQL that sets `scriptfileid` to 0 on the seven (see "Database changes to run"), so the server falls back to the item id. See "Item scripts cannot hold back a click spell" below. |
+| F134 | `dreadlands/a_petrifier_cockatrice.lua` | Revered Impressions (variant C, task 5787) credited activity 31, which does not exist. The cockatrice tail-feather step is activity 3, so the task could not be finished. Same in ProjectEQ. | Activity 3. |
+| F135 | `toxxulia/player.pl`, `toxxulia/The_Norrath_Spires.lua` (new) | In the new Toxxulia Forest the player script read `nexus_toxxulia`, `spire_toxxulia` and `message_toxxulia`, but the zone's A_Mystic_Voice sets `nexus_tox`, and the spire NPC that spawns there (The_Norrath_Spires, 414092) had no script (`Odus_Spires.pl` is for an NPC that does not spawn there), so the portal to Luclin never took anyone. Same in ProjectEQ. | The player script reads the `_tox` names, and the spires get the old zone's script without its flavor handler, which nothing here signals and which calls `eq.SelfCast` (no such function). |
+| F136 | `necropolis/encounters/vesthon.lua`, `necropolis/#Hsagra-s_Shade.lua` | The bard 1.5 event cooldowns (`drac_cooldown`, `hsagra_cooldown`) were set with option 0, for that one NPC, and `player.lua`, which checks them before respawning the events, cannot see an NPC-only global, so the events could be restarted at once. | Option 3 (every NPC and player in the zone), still for 20 minutes. |
 
 `ANDROID_TRASC.md`'s sync line was also brought up to `bdf5c716` (documentation only).
 
@@ -281,14 +289,58 @@ fixture passes, and all but the shroud one fail on `main` before these fixes.
   when the golems die. The full 1-2-4-8 tree needs a driver that outlives him.
 - **OoW armor vendors** (Vorkiev, Nerask, Barowsar, Lenarsk, Trelak, Korshawn, Tibor,
   Shorvock) take a hand-in from a character with none of their classes and give
-  nothing back. Since F125 any of the character's classes counts; checking the
-  class before the hand-in is still to do.
+  nothing back. Since F125 any of the character's classes counts. They do not check
+  the class before the hand-in, and are left that way at the owner's request.
 - **Missing ids with nothing to point at**: Korf Brokenhammer's quest version
   (`greatdivide/Korf_Brokenhammer.lua`, 118356, and `#Korf_Brokenhammer.lua` has no
   NPC row), the Erudin sentinels' water elementals (24308, 23081), Wolten Grafe's
   reward 6537, the Nexus shade's Spire Stone of Maiden's Eye 145329 (nothing reads it
   either) and ProjectEQ tasks 216 and 218. The other missing ids found are in `.pl`
   files a `.lua` twin shadows.
+- **ProjectEQ tasks this database does not have**: Barrenzin (207, in the Bazaar and
+  the Plane of Knowledge), Vivian the True (200, 201, 202, 209), Guard Orcflayer (166),
+  Kamidra Voragone (210), Guard Gregor and Brettaru Tyco (143), Delila (150) and
+  Artisan Bill Whistletop (178, 180, 181) offer tasks that never appear. Brettaru
+  Tyco and Nella Taraiss also check activity 2 of tasks 139 and 140, which here are
+  the Chaos Rune tasks (activity 0 only), so their lines never show. Like tasks 216
+  and 218, these need task data, not script changes. Left as is at the owner's
+  request.
+- **Grids that do not exist** (cosmetic: the NPC stands where it spawned): Great
+  Divide's Fergul, Gralk, Korf and Relik (grids 137-142), Corathus's #TM_Spawner and
+  #Taskmaster_XVII (17), Duggin Scumber in the Commonlands (2), the Plane of Justice
+  torture wraith (51), Sleeper's Tomb 128054 (28, 29), South Ro's Terrorantula adds
+  (15) and Lavastorm's Scorchfist (101, version 1). Jaggedpine's #Farkus_Grime scene
+  is miswired as well: grids 256-258 do not exist, it spawns 181001 (a black pinewolf
+  here) and `docile_bear.lua` matches no NPC name. Paying Oracle Jaarl Respect still
+  works, because a_docile_bear (181102) spawns on its own carrying the Diseased Bear
+  Liver. Left as is at the owner's request.
+- **Small dead bits from the round-11 sweep**, left as is at the owner's request: the
+  Spires flavor casts (`gfaydark/Faydwer_Spires.pl`, `greatdivide/Velious_Spires.pl`,
+  `tox/Odus_Spires.pl`) pass the NPC's own id as the spell, so they do nothing
+  (correcting them would make the NPC cast Journey: Luclin); `poknowledge/#Geboron.pl`
+  reads `SoulWhisper` while the quest sets `Soulwhisper`, so a necromancer who has done
+  it still gets the introduction; Quarm's `lockout` timer (`potimeb/zone_status.lua`)
+  and the Marshall's `adds` timer (`bloodfields/encounters/ranger_1_5.lua`) have no
+  handlers; the GM commands `tb_mins` and `tb_debug` (`potimeb/player.lua`) send
+  signals the zone_status no longer handles; Jeplak (`postorms/#Jeplak_Lord_of_Srerendi.lua`)
+  spawns adds 210473 and 210474, which do not exist; and the Plane of Tactics
+  encounters read the old `pop_poi_behometh_flag` quest global (for a message only).
+- **Three Perl item scripts that stop on their first line**: `global/items/87222.pl`
+  (Arid Indicolite Shard), `84204.pl` (Jar of the Windspirit) and `84231.pl` (Bag of
+  Seeds) start with `my $client = shift;`, which is always empty because event subs
+  get no arguments, so they return at once (87222.pl never loads either). Newer code
+  replaced all three: `vergalid_inner_access.lua` does the shard infusion from
+  `vergalid/player.lua`, the Serenity chain (600246) is retired, and Farmer Joen's task
+  3039603 with `crescent/player.lua` replaced Reclaim the Farm. Left as is at the
+  owner's request.
+- **Item scripts cannot hold back a click spell.** An item script's
+  `event_item_click_cast` can return 1 to stop the click spell, but `global_player.pl`
+  defines `EVENT_ITEM_CLICK_CAST_CLIENT`, and its result replaces the item script's
+  (`zone/client_packet.cpp`, four places; stock code). After F133 this is cosmetic: a
+  consumed Mark of Vergalid is gone before the cast, but a refused Mark casts its
+  no-effect spell, and the Ashen Incubator's spell still starts on the drake the
+  capture just removed. Keeping a veto from either script is a small server change
+  that waits for a decision.
 - **Retired Crescent scripts** ``Merchant_Wyn`las.pl`` and ``Councilmember_Vakk`dra.pl``
   never loaded and stay that way: the reconstructed council chain (394186.lua,
   merchant list 394135, tasks 3003677 and 3004203) replaced them.

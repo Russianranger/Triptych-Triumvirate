@@ -842,6 +842,41 @@ FIXES = [
     ("F130", "Acrylia's EQMac Burrower port is not loaded with that project's ids", [
         absent([Q + "acrylia/*.lua", Q + "acrylia/*.pl"], r"load_encounter\(\s*[\"']burrower[\"']"),
     ]),
+    ("F131", "Scaling items start at full scale, so charms with no charm script keep their stats", [
+        required(S + "common/item_instance.cpp",
+                 r"m_scaling = true;\s*(?://[^\n]*\s*)*if \(m_exp == 0\) \{\s*m_exp = 10000;\s*\}\s*ScaleItem\(\);"),
+    ]),
+    ("F132", "SoD hard mode scales a boss from its own max HP once per spawn", [
+        absent(Q + "lua_modules/sod_raids.lua", r"math\.floor\(mob:GetMaxHP\(\) \* \(mult or 1\.5\)\)"),
+        required(Q + "lua_modules/sod_raids.lua", r'GetEntityVariable\("sod_hard_base_hp"\)'),
+    ]),
+    ("F133", "Fork SQL lets seven items load the item-id scripts written for them", [
+        exists(S + "utils/sql/fork/2026_12_16_item_script_ids.sql"),
+        required(S + "utils/sql/fork/2026_12_16_item_script_ids.sql", r"SET `scriptfileid` = 0"),
+    ] + [
+        review_if_missing(Q + "global/items/%d.lua" % i,
+                          "upstream removed global/items/%d.lua: drop item %d from F133's SQL" % (i, i))
+        for i in (37950, 37951, 37952, 37953, 87185, 87292, 88283)
+    ] + [
+        review_if_present([Q + "global/items/script_%d.*" % s for s in (6782, 14939, 23544, 32767)], r"\S",
+                          "upstream added a script_<id> file for an item F133 sends to its item-id script; "
+                          "decide which script those items should use"),
+    ]),
+    ("F134", "Revered Impressions credits the cockatrice feather step (activity 3)", [
+        absent(Q + "dreadlands/a_petrifier_cockatrice.lua", r"UpdateTaskActivity\(5787,\s*31\b"),
+        required(Q + "dreadlands/a_petrifier_cockatrice.lua", r"UpdateTaskActivity\(5787,\s*3,\s*1\)"),
+    ]),
+    ("F135", "New Toxxulia's spires and player script use the globals the zone sets", [
+        absent(Q + "toxxulia/player.pl", r"\b(?:nexus|spire|message)_toxxulia\b"),
+        exists(Q + "toxxulia/The_Norrath_Spires.lua"),
+        required(Q + "toxxulia/The_Norrath_Spires.lua", r'eq\.set_global\("spire_tox"'),
+    ]),
+    ("F136", "Necropolis bard 1.5 cooldowns are set where player.lua can see them", [
+        absent([Q + "necropolis/encounters/vesthon.lua", Q + "necropolis/#Hsagra-s_Shade.lua"],
+               r'set_global\("(?:drac|hsagra)_cooldown",\s*"1",\s*0\s*,'),
+        required([Q + "necropolis/encounters/vesthon.lua", Q + "necropolis/#Hsagra-s_Shade.lua"],
+                 r'set_global\("(?:drac|hsagra)_cooldown", "1", 3, "m20"\)'),
+    ]),
 ]
 
 

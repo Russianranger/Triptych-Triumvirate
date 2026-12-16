@@ -169,6 +169,14 @@ function Mob:RemoveItem(id, n)
   for i, it in ipairs(self.items) do if it == id then table.remove(self.items, i); break end end
 end
 function Mob:QuestReward(...) rec("QuestReward", self, ...) end
+-- recorded under the generic "call:" name, as before it had a body
+function Mob:ModifyNPCStat(stat, v)
+  rec("call:ModifyNPCStat", self, stat, v)
+  if self.valid and stat == "max_hp" then self.maxhp = tonumber(v) end
+end
+function Mob:GetTarget() return self.target or INVALID end
+-- task_activities = { [task] = { [activity] = true } }
+function Mob:IsTaskActivityActive(t, a) return ((self.task_activities or {})[t] or {})[a] == true end
 
 -- Groups -------------------------------------------------------------------
 local Group = {}
@@ -268,10 +276,20 @@ function eq.get_zone_instance_id() return 0 end
 M.expedition_members = 0
 function eq.get_expedition()
   return { valid = M.expedition_members > 0,
+    GetName = function() return M.expedition_name or "" end,
     GetMemberCount = function() return M.expedition_members end,
     SetLootEventBySpawnID = function(_, id, name) rec("SetLootEventBySpawnID", id, name) end }
 end
 function eq.get_zone_id() return M.zone_id end
+M.zone_vars = {}
+function eq.get_zone()
+  return { GetZoneID = function() return M.zone_id end,
+    GetInstanceID = function() return M.instance_id or 0 end,
+    GetInstanceVersion = function() return M.instance_version or 0 end,
+    GetVariable = function(_, k) return M.zone_vars[k] or "" end,
+    SetVariable = function(_, k, v) M.zone_vars[k] = v end }
+end
+function eq.set_proximity(...) rec("set_proximity", ...) end
 M.qglobals = {}
 function eq.get_qglobals() return M.qglobals end
 function eq.delete_global(n) rec("delete_global", n) end
@@ -303,6 +321,8 @@ function M.reset()
   M.calls, M.data, M.entities, M.handlers, M.timers = {}, {}, {}, {}, {}
   M.self, M.on_spawn, M.next_hp = nil, nil, nil
   M.expedition_members = 0
+  M.expedition_name = nil
+  M.zone_id, M.instance_id, M.instance_version, M.zone_vars = 0, 0, 0, {}
   M.qglobals = {}
 end
 function M.load(path)
