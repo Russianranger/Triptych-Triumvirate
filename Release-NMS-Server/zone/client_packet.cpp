@@ -4027,6 +4027,55 @@ void Client::Handle_OP_AugmentInfo(const EQApplicationPacket *app)
 	}
 }
 
+// Fork fix (FORK_FIXES.md F19): the augment handler compared
+// IsAugmentSlotAvailable()'s bool with -1, so it never rejected an augment.
+// This checks one socket for an Insert or a Swap before anything is removed.
+enum class AugmentSocketCheck { Fits, NoSocket, WrongType, Hidden, Occupied, Empty };
+
+static AugmentSocketCheck CheckAugmentSocket(
+	const EQ::ItemInstance *target,
+	const EQ::ItemInstance *augment,
+	uint32 index,
+	int action,
+	bool allow_hidden
+)
+{
+	const EQ::ItemData *target_data = target ? target->GetItem() : nullptr;
+	if (!target_data || !target_data->IsClassCommon() || !augment || index >= EQ::invaug::SOCKET_COUNT) {
+		return AugmentSocketCheck::NoSocket;
+	}
+
+	// 0 means the item has no socket here. A type above 32 has no bit in an
+	// augment's type mask, so it is rejected before it is used as a shift.
+	const uint8 socket_type = target_data->AugSlotType[index];
+	if (socket_type < 1 || socket_type > 32) {
+		return AugmentSocketCheck::NoSocket;
+	}
+
+	// -1 is a universal augment. It still needs the real socket checked above.
+	const int augment_type = augment->GetAugmentType();
+	if (augment_type != -1 && !((1u << (socket_type - 1)) & static_cast<uint32>(augment_type))) {
+		return AugmentSocketCheck::WrongType;
+	}
+
+	if (!allow_hidden && !target_data->AugSlotVisible[index]) {
+		return AugmentSocketCheck::Hidden;
+	}
+
+	// Insert needs an empty socket, so it cannot pull an old augment out without
+	// the distiller a Swap is checked for. Swap needs a filled socket.
+	const bool filled = target->GetAugment(static_cast<uint8>(index)) != nullptr;
+	if (action == AugmentActions::Insert && filled) {
+		return AugmentSocketCheck::Occupied;
+	}
+
+	if (action == AugmentActions::Swap && !filled) {
+		return AugmentSocketCheck::Empty;
+	}
+
+	return AugmentSocketCheck::Fits;
+}
+
 void Client::Handle_OP_AugmentItem(const EQApplicationPacket *app)
 {
 	if (app->size != sizeof(AugmentItem_Struct)) {
@@ -4121,33 +4170,18 @@ void Client::Handle_OP_AugmentItem(const EQApplicationPacket *app)
 						break;
 					}
 
-					// Fork fix (FORK_FIXES.md): this compared IsAugmentSlotAvailable()'s bool
-					// with -1, so the server never rejected an augment of the wrong type.
-					// Check type, visibility and socket index the way IsAugmentSlotAvailable
-					// does, minus its "socket is empty" test, so swapping an augment into a
-					// filled socket keeps working as it does today.
-					const EQ::ItemData *aug_target = tobe_auged->GetItem();
-					const uint32       aug_index  = in_augment->augment_index;
-					const int          aug_type   = new_aug->GetAugmentType();
-					const bool         aug_fits   = (
-						aug_target &&
-						aug_target->IsClassCommon() &&
-						aug_index < EQ::invaug::SOCKET_COUNT &&
-						(
-							aug_type == -1 ||
-							(
-								aug_target->AugSlotType[aug_index] &&
-								((1 << (aug_target->AugSlotType[aug_index] - 1)) & aug_type)
-							)
-						) &&
-						(
-							RuleB(Items, AugmentItemAllowInvisibleAugments) ||
-							aug_target->AugSlotVisible[aug_index]
-						)
+					// Fork fix (FORK_FIXES.md F19): socket, type, visibility and occupancy
+					// for this action are checked before the old augment is removed.
+					const AugmentSocketCheck socket_check = CheckAugmentSocket(
+						tobe_auged,
+						new_aug,
+						in_augment->augment_index,
+						in_augment->augment_action,
+						RuleB(Items, AugmentItemAllowInvisibleAugments)
 					);
 
 					if (
-						aug_fits &&
+						socket_check == AugmentSocketCheck::Fits &&
 						tobe_auged->AvailableWearSlot(new_aug->GetItem()->Slots)
 					) {
 						old_aug = tobe_auged->RemoveAugment(in_augment->augment_index);
@@ -4285,6 +4319,10 @@ void Client::Handle_OP_AugmentItem(const EQApplicationPacket *app)
 						} else {
 							Message(Chat::Red, "Error in cloning item for augment. Aborted.");
 						}
+					} else if (socket_check == AugmentSocketCheck::Occupied) {
+						Message(Chat::Red, "Error: That augment slot is already filled. Swap or remove its augment with a distiller first.");
+					} else if (socket_check == AugmentSocketCheck::Empty) {
+						Message(Chat::Red, "Error: There is no augment in that slot to swap.");
 					} else {
 						Message(Chat::Red, "Error: No available slot for augment in that item.");
 					}
