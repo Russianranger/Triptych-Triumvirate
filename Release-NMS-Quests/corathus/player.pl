@@ -140,7 +140,7 @@ sub EVENT_TASK_STAGE_COMPLETE
 			}
 		}
 	}
-	elsif($task_id = 500153)
+	elsif($task_id == 500153) # was "=": always true, so every later task fell in here (FORK_FIXES.md F112)
 	{
 		if($activity_id == 0)
 		{
