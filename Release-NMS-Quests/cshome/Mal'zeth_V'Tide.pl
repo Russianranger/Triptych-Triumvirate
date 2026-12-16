@@ -138,7 +138,7 @@ sub EVENT_SAY {
             $response = "Excellent! Your fellow adventurers will appreciate this!";
             $client->SetAlternateCurrencyValue(6, $triune_of_fate_avail - 25);
             for my $value (43002 .. 43008) {
-                plugin::ApplyWorldWideBuff($value); # already paid above; the 2nd argument is a duration in seconds                
+                plugin::ApplyWorldWideBuff($value); # already paid above; the 2nd argument is a duration in seconds
             }
             $ww_buff = 1;
         } else {

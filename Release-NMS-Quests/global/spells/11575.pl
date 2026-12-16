@@ -9,7 +9,7 @@ $PRace = $Client_->GetRace();
 		if($NPCTypeID == 38175 || $NPCTypeID == 38176 || $NPCTypeID == 38177){
 	 		if($random_result > 3) {
 				$Client_->Message(0,"SPLAT! Your victim is covered in a warm gooey squash pie.");
-              		$Client_->SignalClient(666);
+				$Client_->SignalClient(666);
 				$npc->Kill();
 			}
 			else {
