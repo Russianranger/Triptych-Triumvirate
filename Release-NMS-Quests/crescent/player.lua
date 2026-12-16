@@ -47,12 +47,14 @@ end
 -- Becoming a Hero: the throne door summons Master_Vanguard_Regan's echo for
 -- task 3039606. Dated guide X-225,Y-1250; native throne Z 123.218.
 local function becoming_hero_throne_click(e)
-	if e.door_id ~= 18 then return end
+	-- EVENT_CLICK_DOOR hands the player script e.door, not a door id.
+	if e.door:GetDoorID() ~= 18 then return end
 	if not e.self:IsTaskActive(3039606) then return end
 	if math.abs(e.self:GetX() + 226.163) > 60 or math.abs(e.self:GetY() + 1239.01) > 60 or math.abs(e.self:GetZ() - 123.218) > 25 then
 		return
 	end
-	if eq.get_entity_list():GetNPCByNPCTypeID(394930) then return end
+	-- GetNPCByNPCTypeID returns a wrapper even when no NPC is up (always truthy).
+	if eq.get_entity_list():IsMobSpawnedByNpcTypeID(394930) then return end
 	eq.spawn2(394930, 0, 0, -225, -1250, 123.218, 0)
 end
 
@@ -69,7 +71,7 @@ function event_enter_zone(e)
 	-- Stock reconstruction: the Wayfarers Brotherhood whisper.
 	local qg = eq.get_qglobals(e.self)
 	if e.self:GetLevel() >= 15 and not qg.Wayfarer
-		and e.self:GetStartZone() == e.zone_id and eq.is_lost_dungeons_of_norrath_enabled() then
+		and e.self:GetStartZone() == eq.get_zone_id() and eq.is_lost_dungeons_of_norrath_enabled() then
 		e.self:Message(15, "A mysterious voice whispers to you, 'Vladnelg Galvern has just joined the Wayfarers Brotherhood and has some information about them, and how you can start doing odd jobs for them. You looked like the heroic sort, so I wanted to contact you . . . discreetly.'")
 	end
 	welcome.player_event(e)
