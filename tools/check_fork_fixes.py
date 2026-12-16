@@ -5,7 +5,14 @@ Run from anywhere after merging saltamontes5k/Triptych-Triumvirate:
 
     python3 tools/check_fork_fixes.py                # status of every fix
     python3 tools/check_fork_fixes.py --since HEAD~1 # also list fixed files the merge touched
-    python3 tools/check_fork_fixes.py --syntax       # also parse changed Lua/Perl if luac/perl exist
+    python3 tools/check_fork_fixes.py --syntax       # also parse fixed Lua/Perl if luac/perl exist
+    python3 tools/check_fork_fixes.py --since HEAD~1 --syntax
+                                                     # ...and every Lua/Perl file changed since HEAD~1
+    python3 tools/check_fork_fixes.py --fixtures     # also run tools/fork_fixtures (behavior tests)
+
+The checks only look at source patterns. --fixtures runs small behavior tests
+for the fixes that changed game logic; a fixture whose toolchain is missing is
+reported as SKIPPED, never as passed.
 
 Each fix in FORK_FIXES.md has an entry below. Status meanings:
 
@@ -15,8 +22,11 @@ Each fix in FORK_FIXES.md has an entry below. Status meanings:
               its own way, so keep theirs and drop our entry (avoid a duplicate fix)
   REVIEW      something around the fix changed upstream; read the note
   FILE GONE   upstream removed the file; check whether the fix is still needed
+  SKIPPED     (syntax and fixtures only) the tool or a dependency was missing,
+              so nothing was checked
 
-Exit status is 1 if anything REGRESSED, else 0. Standard library only.
+Exit status is 1 if anything REGRESSED, a parsed file failed or a fixture
+failed, else 0. Standard library only.
 """
 
 import argparse
@@ -78,6 +88,17 @@ def review_if_unused(module, users_glob, note):
     return ("review_if_unused", users_glob, (module, note))
 
 
+def review_if_present(paths, pattern, note):
+    """Print a note when a pattern we took out (or chose not to add) appears."""
+    return ("review_if_present", paths, (pattern, note))
+
+
+def same_match(paths, pattern, note):
+    """The first match of pattern must read the same (ignoring spacing) in
+    every file: for code that has to stay in step with a stock copy."""
+    return ("same_match", paths, (pattern, note))
+
+
 ALL_LUA = Q + "**/*.lua"
 ALL_PERL = [Q + "**/*.pl", P + "*.pl"]
 
@@ -125,9 +146,11 @@ FIXES = [
         absent(ALL_PERL, r"quest::taskcomplete\("),
         present(Q + "katta/Archarcanist_Kirstmycl.pl", r"quest::completetask\(60022[123]\)"),
     ]),
-    ("F05", "Librarian Hemfar: removed the ID script that shadowed #Librarian_Hemfar.pl", [
+    ("F05", "Librarian Hemfar: the named script runs; Charm of Lore state in character buckets", [
         missing(Q + "crescent/394227.pl"),
         exists(Q + "crescent/#Librarian_Hemfar.pl"),
+        required(Q + "crescent/#Librarian_Hemfar.pl", r'GetBucket\("charm_of_lore"\)'),
+        required(Q + "crescent/#Librarian_Hemfar.pl", r'GetBucket\("charm_of_lore_artifacts"\)'),
     ]),
     ("F06", "SoD loremaster reclaim: GetFreeSpellBookSlot", [
         absent(ALL_PERL, r"->GetNextAvailableSpellBookSlot\("),
@@ -165,6 +188,7 @@ FIXES = [
         present(MAGI, r'prog\.gate_travel\(e\.other, "GoD"\)'),
         present(Q + "lua_modules/nms_progression.lua", r"function M\.gate_travel"),
         present(Q + "lua_modules/nms_progression.lua", r"local function raw_progress"),
+        present(Q + "lua_modules/nms_progression.lua", r"out\[k:lower\(\)\] = v"),
     ]),
     ("F14", "Lua API names (eq.* functions and methods the server does not bind)", [
         absent(ALL_LUA, r"(?m)eq\.RandomNumber\(|:summonItem\(|eq\.get_globals\(|eq\.start_timer\("
@@ -177,34 +201,54 @@ FIXES = [
         absent(ALL_PERL, r"quest::pathto\(|quest::giveexp\(|quest::gainexp\(|quest::plugin_returnitems\("
                          r"|quest::zone_emote\(|->CheckLoreConflict\(|\$client->message\(|\$entitylist\s*->"
                          r"|(?<![:\w])quest:(say|emote)\s*\(|->SendPosition\("),
+        # Morvain: one unaugmented item, handed in by itself, base item summoned without upgrade
+        required(Q + "bazaar/Morvain_the_Diminisher.pl", r"\$item1_inst"),
+        required(Q + "bazaar/Morvain_the_Diminisher.pl", r"->IsAugmented\(\)"),
+        required(Q + "bazaar/Morvain_the_Diminisher.pl", r"quest::handin\(\{ \$item_id => 1 \}\)"),
+        absent(Q + "bazaar/Morvain_the_Diminisher.pl", r"quest::handin\(\\%itemcount\)|LoadMysql"),
     ]),
     ("F16", "Lua arcade modules parse again", [
         absent(Q + "lua_modules/arcade.lua", r"(?m)^\s*obj\[field\] = from,"),
         absent(Q + "lua_modules/arcade_games/*.lua", r"escape = function\(g\) g\.you and|:GetClassID\("),
     ]),
-    ("F17", "attack.cpp: Speed of the Knight rank lookup", [
+    ("F17", "attack.cpp: no Speed of the Knight negation in the double-attack roll", [
         absent(S + "zone/attack.cpp", r"sotk_rank_base1_map\[i\]\[2\]"),
         absent(S + "zone/attack.cpp", r"GetAlternateAdvancementAbility\(203\)->GetMaxLevel\(this\)"),
+        absent(S + "zone/attack.cpp", r"Negating Speed of the Knight|bonus_double_attack\s*-=\s*sotk_rank_base1_map"),
+        present(S + "zone/attack.cpp", r"FORK_FIXES\.md F17"),
     ]),
     ("F18", "effects.cpp: PBAE cap used the function name IsDetrimentalSpell", [
         absent(S + "zone/effects.cpp", r"(?m)^\s*IsDetrimentalSpell &&\s*$"),
     ]),
-    ("F19", "client_packet.cpp: augment type check compared a bool with -1", [
+    ("F19", "client_packet.cpp: augment socket check (type, visibility, occupancy by action)", [
         absent(S + "zone/client_packet.cpp", r"IsAugmentSlotAvailable\([^;]*\)\) != -1"),
+        required(S + "zone/client_packet.cpp", r"static AugmentSocketCheck CheckAugmentSocket\("),
+        required(S + "zone/client_packet.cpp", r"action == AugmentActions::Insert && filled"),
+        required(S + "zone/client_packet.cpp", r"socket_type < 1 \|\| socket_type > 32"),
+        required(S + "zone/client_packet.cpp", r"socket_check == AugmentSocketCheck::Fits"),
     ]),
-    ("F20", "bot pickpocket: skill and chance were bool", [
+    ("F20", "bot pickpocket: numeric skill and chance, same selector as the player's", [
         absent(S + "zone/bot_commands/pickpocket.cpp", r"bool\s+steal_(skill|chance)"),
+        same_match([S + "zone/bot_commands/pickpocket.cpp", S + "zone/npc.cpp"],
+                   r"bool\s+steal_item\s*=\s*\([^;]*\);",
+                   "the bot and player item selectors differ now: keep bots and players on one balance (see F20)"),
     ]),
-    ("F21", "Windows build scripts find CMake/MSBuild", [
+    ("F21", "Windows build scripts find CMake/MSBuild and state the VS 2022 requirement", [
         absent(BATS, r'(?m)^"C:\\Program Files\\Microsoft Visual Studio\\18\\'),
+        present("build_server.bat", r"This build needs Visual Studio 2022 or its Build Tools"),
+        present("Release-NMS-Client/build_eqgame_dll.bat", r"MSVC v143 build tools"),
     ]),
     ("F22", "Easter egg crack: DeleteItemInInventory took 4 args", [
         absent(Q + "global/global_player.pl", r"DeleteItemInInventory\(\$slot_id, 0, 1, 1\)"),
         present(Q + "global/global_player.pl", r"DeleteItemInInventory\(\$slot_id, 0, 1\)"),
     ]),
-    ("F23", "Lua scripts called Perl's quest:: API as quest.*", [
+    ("F23", "Lua scripts called Perl's quest:: API as quest.*; Crescent throne door and whisper", [
         absent(ALL_LUA, r"(?<![\w.:])quest\.\w+\s*\("),
         present(Q + "crescent/player.lua", r"e\.self:SummonItem\(57974\)"),
+        absent(Q + "crescent/player.lua", r"e\.door_id\b|e\.zone_id\b|if eq\.get_entity_list\(\):GetNPCByNPCTypeID\(394930\) then"),
+        present(Q + "crescent/player.lua", r"e\.door:GetDoorID\(\) ~= 18"),
+        present(Q + "crescent/player.lua", r"IsMobSpawnedByNpcTypeID\(394930\)"),
+        present(Q + "crescent/player.lua", r"GetStartZone\(\) == eq\.get_zone_id\(\)"),
     ]),
     ("F24", "instance_version constants loaded for the zone script_init files", [
         required(Q + "global/script_init.lua", r'require\("constants/instance_versions"\)'),
@@ -213,13 +257,20 @@ FIXES = [
         absent(Q + "ponightmare/#Thelin_Poxbourne.lua", r'set_timer\("Ready Trigger"'),
         present(Q + "ponightmare/#Thelin_Poxbourne.lua", r'set_timer\("Reset Trigger"'),
     ]),
-    ("F26", "Majestic Mansion door / clicky items: e.self and e.owner, not e.other", [
+    ("F26", "Majestic Mansion door / clicky items: e.self and e.owner; door id 120 (run the SQL)", [
         absent([Q + "mechanotus/player.lua", Q + "global/items/100085.lua", Q + "global/items/88283.lua",
                 Q + "global/items/9920004.lua"], r"\be\.other\b"),
+        required(Q + "mechanotus/player.lua", r"local MANSION_DOOR = 120"),
+        exists(S + "utils/sql/fork/2026_12_16_mechanotus_mansion_door_id.sql"),
     ]),
-    ("F27", "Soke of Storms: HP event armed, challenger found on the hate list", [
-        absent(Q + "potactics/Soke_of_Storms.lua", r"not e\.other or not e\.other:IsClient\(\)"),
+    ("F27", "Soke of Storms: per-character challenge state, yields and resets; Edmuund finishes", [
+        absent(Q + "potactics/Soke_of_Storms.lua", r"not e\.other or not e\.other:IsClient\(\)|local challengers\b"),
         present(Q + "potactics/Soke_of_Storms.lua", r"set_next_hp_event\(10\)"),
+        required(Q + "potactics/Soke_of_Storms.lua", r'P\.set\(c, "soke_earned", "1"\)'),
+        required(Q + "potactics/Soke_of_Storms.lua", r'eq\.set_timer\("ready_again", RESET_MS\)'),
+        required(Q + "potactics/Soke_of_Storms.lua", r'if not P\.flagged\(c, "soke_challenge"\) and item_lib\.check_turn_in'),
+        required(Q + "powar/Edmuund.lua", r'stage == 4 and P\.flagged\(c, "soke_done"\) and item_lib\.check_turn_in\(e\.trade, \{ item1 = SOKES_MISSIVE \}\)'),
+        required(Q + "powar/Edmuund.lua", r'P\.set\(c, "edmuund_stage", "5"\)'),
     ]),
     ("F28", "Generated TBS task givers: saylink words advance the dialog", [
         absent(TBS_GIVERS, r"for my \$i \(0 \.\. \$#hops\) \{\s*if \(\$text=~/\\Q\$hops\[\$i\]\[0\]\\E/i\)"),
@@ -260,6 +311,7 @@ FIXES = [
     ("F36", "Undefined Lua variables", [
         absent(Q + "qeynos2/Astaed_Wemor.lua", r"(?<![\w.])ChooseRandom\("),
         required(Q + "qinimi/#Councilman_Sislono_Nislan.lua", r"function MoveGroup\("),
+        absent(Q + "qinimi/#Councilman_Sislono_Nislan.lua", r"for i = 0, group:GroupCount\(\) - 1"),
         absent(Q + "misty/encounters/Misty.lua", r"deputyold_"),
         absent(Q + "nadox/#Innoruuk.lua", r"function event_death_complete\(e\)\s*if killer and"),
         absent(Q + "akanon/clockwork_scrubber.lua", r"miner628 == 1"),
@@ -273,12 +325,15 @@ FIXES = [
         absent(Q + "everfrost/Rombus.lua", r'Say\("How to get this spell to work!"\);\s*\n\tend\nend'),
         absent(Q + "akanon/Narron_Jenork.lua", r"High Watchman of[^\n]*\nend\n"),
     ]),
-    ("F38", "Turn-in money requirements (gameplay)", [
+    ("F38", "Turn-in money requirements; a failed check restores the hand-in bucket", [
         absent([Q + "poknowledge/Borik_Darkanvil.lua", Q + "qeytoqrg/Baobob_Miller.lua", Q + "qeytoqrg/Chanda_Miller.lua"],
                r"\b(platinum|gold|silver|copper)\s*==\s*\d+\s*\}"),
+        required(S + "zone/npc.cpp", r"if \(!items_met \|\| !money_met\) \{"),
     ]),
-    ("F39", "Halls of Honor alternate access (gameplay)", [
+    ("F39", "Halls of Honor alternate access: the payer and every group client, all six slots", [
         required(Q + "povalor/Grenic_Drere.lua", r'SetAccountBucket\("pop\.alt\.hohonora"'),
+        required(Q + "povalor/Grenic_Drere.lua", r"local recipients = \{ e\.other \}"),
+        absent(Q + "povalor/Grenic_Drere.lua", r"GroupCount\(\) - 1"),
         review_if_missing(Q + "povalor/player.lua",
                           "povalor/player.lua is gone: check which flag the PoValor door now uses before keeping F39"),
     ]),
@@ -299,8 +354,9 @@ FIXES = [
         absent(S + "zone/lua_general.cpp", r'"world_wide_add_ldon_loss",[^\n]*&lua_world_wide_add_ldon_win'),
         present(S + "zone/lua_general.cpp", r'"world_wide_add_ldon_win"'),
     ]),
-    ("F44", "Shroud AA preview null guard", [
-        required(S + "common/shroud/aa_preview.h", r"if \(!display\) continue;"),
+    ("F44", "Shroud AA preview rejects a malformed entry (documented; both callers catch)", [
+        required(S + "common/shroud/aa_preview.h", r'if \(!display\) throw std::invalid_argument'),
+        absent(S + "common/shroud/aa_preview.h", r"if \(!display\) continue;"),
     ]),
     ("F45", "No-argument GetInstanceID()/GetZoneID() at file scope", [
         absent(ALL_PERL, r"(?m)^\s*\$(instanceid|zoneid)\s*=\s*quest::Get(InstanceID|ZoneID)\(\s*\)"),
@@ -316,6 +372,8 @@ FIXES = [
     ("F48", "Boss HP phases are armed (Drelg, Tallon, Vallon, Arcstone split)", [
         required(Q + "powar/High_Tactician_Drelg.lua",
                  r"arm_next_wave\(\)[\s\S]*arm_next_wave\(\)[\s\S]*arm_next_wave\(\)"),
+        absent(Q + "powar/High_Tactician_Drelg.lua", r"eq\.unique_spawn\(P\.NPC\.(blood|honor), 0, 0, x [+-] 15 [+-] i \* 5"),
+        required(Q + "powar/High_Tactician_Drelg.lua", r"function event_combat\(e\)[\s\S]*eq\.depop_all\(P\.NPC\.honor\)"),
         required(Q + "powar/Tallon_Zek.lua", r"eq\.set_next_hp_event\(50\)"),
         required(Q + "powar/Vallon_Zek.lua", r"eq\.set_next_hp_event\(95\)[\s\S]*set_next_hp_event\(last_threshold - 5\)"),
         required(Q + "arcstone/369070.lua", r"function event_spawn\(e\)[^\n]*\n(?:[^\n]*\n){0,3}?[^\n]*eq\.set_next_hp_event\(SPLIT_PCT\)"),
@@ -348,12 +406,15 @@ FIXES = [
         absent(Q + "iceclad/Avatar_of_Below.pl", r"sub EVENT_SIGNAL\s*\{\s*if \(\$timer"),
         required(Q + "iceclad/Avatar_of_Below.pl", r"sub EVENT_TIMER"),
     ]),
-    ("F56", "Plane of Hate (hateplaneb) loads the Innoruuk encounter", [
-        required(Q + "hateplaneb/script_init.lua", r"eq\.load_encounter\(['\"]inny['\"]\)"),
+    ("F56", "Withdrawn: the Plane of Hate Innoruuk encounter stays unloaded", [
+        review_if_present(Q + "hateplaneb/script_init.lua", r"eq\.load_encounter\(['\"]inny['\"]\)",
+                          "hateplaneb now loads the inny encounter: its NPC ids do not match the zone's "
+                          "npc_types (see F56) - check them before release"),
     ]),
     ("F57", "Tower of Frozen Shadow ports only player group members", [
         absent(Q + "frozenshadow/player.lua", r"GetMember\(i\):CastToClient\(\)"),
         required(Q + "frozenshadow/player.lua", r"mob_v:IsClient\(\)"),
+        absent(Q + "frozenshadow/player.lua", r"for i = 0, player_list_count - 1"),
     ]),
     ("F58", "Droga goblin traitor sets RegalBandBathezid", [
         required(Q + "droga/v0/a_goblin_traitor.lua", r'eq\.set_global\("RegalBandBathezid"'),
@@ -389,12 +450,17 @@ FIXES = [
         absent(Q + "neriakb/Morgalanth_Tal-Raeloen.pl", r"\$(?:class|race)\s*==\s*'"),
         absent(Q + "feerrott/#druid_epic_trap.pl", r'\$PetName\s*==\s*"'),
         absent(Q + "poknowledge/Yeril_Imsin.pl", r'\$timer\s*==\s*"despawn"'),
+        # class checks use HasClassID (multiclass), eligibility before the hand-in
+        required(Q + "lakeofillomen/Astral_Projection.pl", r"HasClassID\(7\) && plugin::check_handin"),
+        required(Q + "mistmoore/Black_Dire.pl", r"HasClassID\(10\)"),
+        required(Q + "neriakb/Morgalanth_Tal-Raeloen.pl", r"HasClassID\(12\)"),
     ]),
     ("F67", "Gunthak skeletons resolve the killer and test the Millius flags", [
         absent([Q + "gunthak/a_deadly_skeletal_sailor.lua", Q + "gunthak/a_savage_skeletal_sailor.lua", Q + "gunthak/a_vicious_skeleton.lua"], r"e\.other:CastToClient\(\)"),
         required(Q + "gunthak/a_deadly_skeletal_sailor.lua", r'GetGlobal\("Millius_Cleric"\) == "1"'),
         required(Q + "gunthak/a_savage_skeletal_sailor.lua", r'GetGlobal\("Millius_Cleric"\) == "1"'),
         required(Q + "gunthak/a_vicious_skeleton.lua", r'GetGlobal\("Millius_Cleric"\) == "1"'),
+        absent([Q + "gunthak/a_deadly_skeletal_sailor.lua", Q + "gunthak/a_savage_skeletal_sailor.lua", Q + "gunthak/a_vicious_skeleton.lua"], r"GroupCount\(\)\s*-\s*1"),
     ]),
     ("F68", "Aerius passes a boolean to SetTargetable", [
         absent(Q + "crystallos/446205.lua", r"SetTargetable\(1\)"),
@@ -410,6 +476,7 @@ FIXES = [
         required(Q + "kithicor/A_Silly_Puppet.pl", r"check_handin\(\\%itemcount, 85062 => 1\)"),
         required(Q + "kithicor/Cathil.pl", r"check_handin\(\\%itemcount, 3001014 => 1\)"),
         required(Q + "poknowledge/Illis_Taberish.pl", r"check_handin\(\\%itemcount, 3001011 => 4\)"),
+        absent(Q + "poknowledge/Illis_Taberish.pl", r"\$itemcount\{3001011\}\s*>=\s*4"),
         required([Q + "lavastorm/27097.lua", Q + "lavastorm/27098.lua", Q + "lavastorm/v1/Chieftain_Relae_Aderi.lua", Q + "lavastorm/v1/Commander_Zaerr_Ty-Dar.lua"], r"item_lib\.check_turn_in\(e\.trade, \{item1 = item_id\}\)"),
     ]),
     ("F71", "Wraithguard Heimgul takes the marks; flag per character", [
@@ -419,9 +486,11 @@ FIXES = [
     ("F72", "Portal of War takes one of each fragment", [
         required(Q + "steppes/#Portal_of_War.pl", r"check_handin\(\\%itemcount, 87206 => 1, 87207 => 1, 87208 => 1\)"),
     ]),
-    ("F73", "Archarcanist Kirstmycl takes and counts each key once", [
-        required(Q + "kattacastrum/Archarcanist_Kirstmycl.pl", r"check_handin\(\\%itemcount, \$key_id => 1\)"),
-        required(Q + "kattacastrum/Archarcanist_Kirstmycl.pl", r"portal_keyset_"),
+    ("F73", "Archarcanist Kirstmycl: takes only task-credited keys; server-wide stage in a bucket", [
+        required(Q + "kattacastrum/Archarcanist_Kirstmycl.pl", r'my \$PORTAL_STAGE = "kattacastrum_portal_stage"'),
+        required(Q + "kattacastrum/Archarcanist_Kirstmycl.pl", r"->GetTaskDeliveredCount\(\) > 0"),
+        required(Q + "kattacastrum/Archarcanist_Kirstmycl.pl", r"plugin::check_handin\(\\%itemcount, %credited\)"),
+        absent(Q + "kattacastrum/Archarcanist_Kirstmycl.pl", r"summonitem\(\$itm"),
     ]),
     ("F74", "Edmund Strangeways takes the items; counters per character", [
         absent(Q + "poknowledge/Edmund_Strangeways.pl", r"quest::(?:get|set)_data\('notd_"),
@@ -530,9 +599,13 @@ FIXES = [
     ("F97", "Steamwork gardener tests 'provoked' against an empty string", [
         absent(Q + "mechanotus/436730.lua", r'not e\.self:GetEntityVariable\("provoked"\)'),
     ]),
-    ("F98", "Krepp the Augurer takes five tin ore", [
+    ("F98", "Krepp takes five tin ore; Krepp and Dyrginal check flags before taking items", [
         absent(Q + "powar/Krepp_the_Augurer.lua", r"item5\s*=\s*TIN"),
         present(Q + "powar/Krepp_the_Augurer.lua", r"eq\.handin\(\{ \[TIN\] = 5 \}\)"),
+        required(Q + "powar/Krepp_the_Augurer.lua",
+                 r'if P\.flagged\(c, "dyrg_symbol"\) and not P\.flagged\(c, "dyrg_tagged"\)\s*and item_lib\.check_turn_in'),
+        required(Q + "powar/Refiner_Dyrginal.lua",
+                 r'P\.flagged\(c, "dyrg_mark"\) and not P\.flagged\(c, "dyrg_marked"\)\s*and item_lib\.check_turn_in\(e\.trade, \{ item1 = MARK \}\)'),
     ]),
     ("F99", "Khati Sha: ProjectEQ's duplicate scripts stay out of acrylia/", [
         missing(Q + "acrylia/#Raidman.lua"),
@@ -551,6 +624,9 @@ FIXES = [
         missing(Q + "acrylia/WDTrpMn.lua"),
         missing(Q + "acrylia/a_sacrifice.lua"),
         present(Q + "acrylia/encounters/khati_sha.lua", r'e\.signal == 5 then\s*\n(?:\s*--[^\n]*\n)*\s*eq\.set_timer\("fail", 1\)'),
+        required(Q + "acrylia/encounters/khati_sha.lua", r"npc:GetID\(\) ~= self_id"),
+        required(Q + "acrylia/encounters/khati_sha.lua", r"if unique_check\(e\) then"),
+        required(Q + "acrylia/encounters/khati_sha.lua", r"function ClearTrialSurvivors\(\)[\s\S]*eq\.depop_all\(reanimated_acolyte\)"),
     ]),
     ("F100", "Plane of War and Seta Bakindo test conditions before taking items", [
         absent([Q + "powar/Captain_Dulkot.lua", Q + "powar/Edmuund.lua", Q + "powar/Fletcher_Forlen.lua", Q + "powar/General_Ugor_Gronno.lua", Q + "powar/High_Strategist_Galben.lua", Q + "powar/Inquisitor_Frellum.lua", Q + "powar/Strategist_Gromluk.lua"], r"check_turn_in\(e\.trade, \{[^{}]*\}\) and "),
@@ -688,6 +764,22 @@ def run_check(check):
         pat = re.compile(r"require\s*\(?\s*[\"']" + re.escape(module) + r"[\"']")
         used = any(pat.search(read(f) or "") for f in expand(target))
         return ("ok", "") if used else ("review", note)
+    if kind == "review_if_present":
+        pattern, note = arg
+        hits = [rel(f) for f in expand(target) if re.search(pattern, code_only(f) or "")]
+        return ("review", note + " (" + ", ".join(hits) + ")") if hits else ("ok", "")
+    if kind == "same_match":
+        pattern, note = arg
+        seen = {}
+        for f in expand(target):
+            text = code_only(f)
+            if text is None:
+                return ("gone", rel(f) + " was removed")
+            m = re.search(pattern, text)
+            seen[rel(f)] = re.sub(r"\s+", " ", m.group(0)).strip() if m else None
+        if None in seen.values() or len(set(seen.values())) > 1:
+            return ("review", note)
+        return ("ok", "")
     raise ValueError(kind)
 
 
@@ -696,7 +788,10 @@ LABEL = {"ok": "OK", "review": "REVIEW", "changed": "CHANGED", "gone": "FILE GON
 
 
 def fix_files(checks):
-    """Explicit (non-recursive) paths named by a fix's checks."""
+    """Explicit (non-recursive) paths named by a fix's checks. Recursive
+    patterns (**) would name the whole tree; the files those fixes changed
+    come from the Fork-Fix commits instead (files_by_fix), and --since adds
+    every changed file, so --syntax still parses them."""
     files = set()
     for kind, target, _ in checks:
         if kind == "review_if_unused":
@@ -742,35 +837,72 @@ def changed_since(rev):
     return set(line.strip() for line in out.splitlines() if line.strip())
 
 
+def syntax_targets(named, by_fix, touched):
+    """Lua/Perl files to parse: the files the checks name, every file a
+    Fork-Fix commit changed and, with --since, every file changed since REV.
+    Only files that still exist are parsed."""
+    files = set(named) | set(by_fix) | set(touched or ())
+    return sorted(f for f in files
+                  if f.endswith((".lua", ".pl")) and os.path.isfile(os.path.join(ROOT, f)))
+
+
 def syntax_check(files):
+    """Return (problems, skipped, parsed, tools). A file that could not be
+    checked (no parser on PATH, or a Perl module it uses is not installed)
+    is listed as skipped, never counted as parsed."""
     luac = next((shutil.which(n) for n in ("luac5.1", "luac", "luajit") if shutil.which(n)), None)
     perl = shutil.which("perl")
-    problems = []
-    for f in sorted(files):
+    problems, skipped, parsed = [], [], 0
+    lua_files = [f for f in files if f.endswith(".lua")]
+    perl_files = [f for f in files if f.endswith(".pl")]
+    if lua_files and not luac:
+        skipped.append(f"{len(lua_files)} Lua file(s): no luac5.1, luac or luajit on PATH")
+    if perl_files and not perl:
+        skipped.append(f"{len(perl_files)} Perl file(s): perl is not on PATH")
+    for f in lua_files if luac else ():
         full = os.path.join(ROOT, f)
-        if not os.path.exists(full):
-            continue
-        if f.endswith(".lua") and luac:
-            cmd = [luac, "-bl", full] if luac.endswith("luajit") else [luac, "-p", full]
-            r = subprocess.run(cmd, capture_output=True, text=True)
-            if r.returncode != 0:
-                problems.append(f"{f}: {(r.stderr or r.stdout).strip()[:200]}")
-        elif f.endswith(".pl") and perl:
-            r = subprocess.run([perl, "-c", full], capture_output=True, text=True, cwd=os.path.dirname(full))
-            if "syntax OK" not in r.stderr and "Can't locate" not in r.stderr:
-                problems.append(f"{f}: {r.stderr.strip()[:200]}")
+        cmd = [luac, "-bl", full] if luac.endswith("luajit") else [luac, "-p", full]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode != 0:
+            problems.append(f"{f}: {(r.stderr or r.stdout).strip()[:200]}")
+        else:
+            parsed += 1
+    for f in perl_files if perl else ():
+        full = os.path.join(ROOT, f)
+        r = subprocess.run([perl, "-c", full], capture_output=True, text=True, cwd=os.path.dirname(full))
+        missing_module = re.search(r"Can't locate (\S+)", r.stderr)
+        if "syntax OK" in r.stderr:
+            parsed += 1
+        elif missing_module:
+            skipped.append(f"{f}: needs {missing_module.group(1)}, which is not installed")
+        else:
+            problems.append(f"{f}: {r.stderr.strip()[:200]}")
     tools = ", ".join(t for t in (luac and os.path.basename(luac), perl and "perl") if t) or "none found"
-    return problems, tools
+    return problems, skipped, parsed, tools
+
+
+def run_fixtures():
+    """Run tools/fork_fixtures/run_fixtures.py; return (failed, output)."""
+    runner = os.path.join(ROOT, "tools", "fork_fixtures", "run_fixtures.py")
+    if not os.path.isfile(runner):
+        return False, "SKIPPED    tools/fork_fixtures/run_fixtures.py is missing"
+    r = subprocess.run([sys.executable, runner], capture_output=True, text=True)
+    return r.returncode != 0, (r.stdout + r.stderr).rstrip()
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--since", metavar="REV", help="list fixed files changed since REV (working tree included)")
-    ap.add_argument("--syntax", action="store_true", help="parse fixed Lua/Perl files with luac/perl if installed")
+    ap.add_argument("--syntax", action="store_true",
+                    help="parse fixed Lua/Perl files (and, with --since, every changed one) with luac/perl if installed")
+    ap.add_argument("--fixtures", action="store_true", help="also run the behavior fixtures in tools/fork_fixtures")
     args = ap.parse_args()
 
     worst = "ok"
+    failed = False
     all_files = set()
+    by_fix = {}
+    touched = None
     print(f"Checking fork fixes in {ROOT}\n")
     for fid, title, checks in FIXES:
         results = [run_check(c) for c in checks]
@@ -782,10 +914,11 @@ def main():
                 print(f"{'':14}- {detail}")
         all_files |= fix_files(checks)
 
+    if args.since or args.syntax:
+        by_fix = files_by_fix()
     if args.since:
         touched = changed_since(args.since)
         if touched is not None:
-            by_fix = files_by_fix()
             known = set(by_fix) | all_files
             hit = sorted(known & touched)
             print(f"\nFixed files changed since {args.since}: {len(hit)}"
@@ -795,15 +928,26 @@ def main():
                 print(f"  {f}" + (f"  [{tags}]" if tags else ""))
 
     if args.syntax:
-        problems, tools = syntax_check(all_files)
-        print(f"\nSyntax check ({tools}): {'no problems' if not problems else str(len(problems)) + ' problem(s)'}")
+        targets = syntax_targets(all_files, by_fix, touched)
+        problems, skipped, parsed, tools = syntax_check(targets)
+        print(f"\nSyntax check ({tools}): {len(targets)} file(s), {parsed} parsed, "
+              f"{len(problems)} problem(s), {len(skipped)} skipped")
         for p in problems:
-            print(f"  {p}")
+            print(f"  PROBLEM  {p}")
+        for s in skipped:
+            print(f"  SKIPPED  {s}")
         if problems:
-            worst = "regressed"
+            failed = True
+
+    if args.fixtures:
+        fixtures_failed, output = run_fixtures()
+        print("\nBehavior fixtures (tools/fork_fixtures):")
+        print("\n".join("  " + line for line in output.splitlines()))
+        if fixtures_failed:
+            failed = True
 
     print("\nSee FORK_FIXES.md for what each fix does and how to resolve a non-OK status.")
-    return 1 if worst == "regressed" else 0
+    return 1 if worst == "regressed" or failed else 0
 
 
 if __name__ == "__main__":
