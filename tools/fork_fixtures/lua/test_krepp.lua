@@ -1,0 +1,62 @@
+-- F98: Krepp the Augurer and Refiner Dyrginal check flags before taking items.
+local M = dofile((os.getenv("FIXTURES") or ".") .. "/eqmock.lua")
+local GEM, TIN, MARKER, MARK = 67996, 97485, 86232, 67999
+local P = require("powar_shared")
+local function summoned(c, id)
+  local n = 0
+  for _, call in ipairs(M.calls) do if call[1] == "SummonItem" and call[2] == c and call[3] == id then n = n + 1 end end
+  return n
+end
+local function said(pat)
+  for _, call in ipairs(M.calls) do if call[1] == "Message" and type(call[3]) == "string" and call[3]:find(pat, 1, true) then return true end end
+  return false
+end
+M.load("powar/Krepp_the_Augurer.lua")
+local krepp = M.add(M.mob({ npc_type = 1120002600, name = "Krepp" }))
+local nobody, delver = M.add(M.mob({ client = true, char_id = 1 })), M.add(M.mob({ client = true, char_id = 2 }))
+
+event_trade({ self = krepp, other = nobody, trade = M.trade(krepp, nobody, { GEM, GEM, GEM }) })
+M.check("Krepp: unqualified player's gems are never checked in", M.count("CheckHandin") == 0)
+M.check("Krepp: unqualified player's gems are returned", M.count("ReturnHandinItems") == 1 and summoned(nobody, MARKER) == 0)
+M.clear_calls()
+P.set(delver, "dyrg_symbol", "1")
+event_trade({ self = krepp, other = delver, trade = M.trade(krepp, delver, { GEM, GEM, GEM }) })
+M.check("Krepp: Dyrginal's delver gets the marker", summoned(delver, MARKER) == 1 and P.flagged(delver, "dyrg_tagged"))
+M.clear_calls()
+event_trade({ self = krepp, other = delver, trade = M.trade(krepp, delver, { GEM, GEM, GEM }) })
+M.check("Krepp: a second set of gems after tagging is returned", summoned(delver, MARKER) == 0 and M.count("CheckHandin") == 0 and M.count("ReturnHandinItems") == 1)
+M.clear_calls()
+event_trade({ self = krepp, other = delver, trade = M.trade(krepp, delver, { TIN, TIN, TIN, TIN }) })
+M.check("Krepp: four tin is not enough", summoned(delver, MARK) == 0 and not P.flagged(delver, "dyrg_mark"))
+M.clear_calls()
+event_trade({ self = krepp, other = delver, trade = M.trade(krepp, delver, { TIN, TIN, TIN, TIN, TIN }) })
+M.check("Krepp: five tin gives the Mark", summoned(delver, MARK) == 1 and P.flagged(delver, "dyrg_mark"))
+M.check("Krepp: his last line says to hand the Mark to Dyrginal", said("hand it to him"))
+M.clear_calls()
+event_say({ self = krepp, other = delver, message = "Hail" })
+M.check("Krepp: hail after the Mark says to hand it in first", said("hand it to him"))
+
+M.load("powar/Refiner_Dyrginal.lua")
+local dyr = M.add(M.mob({ npc_type = 1120002601, name = "Dyrginal" }))
+M.clear_calls()
+event_trade({ self = dyr, other = nobody, trade = M.trade(dyr, nobody, { MARK }) })
+M.check("Dyrginal: a Mark from a player Krepp never marked is returned", not P.flagged(nobody, "dyrg_marked") and M.trade_left[MARK] == 1 and M.count("ReturnHandinItems") == 1)
+M.clear_calls()
+event_say({ self = dyr, other = delver, message = "challenge" })
+M.check("Dyrginal: 'challenge' before the Mark asks for it and spawns nothing", said("Give me the Mark") and M.count("unique_spawn") == 0)
+M.clear_calls()
+event_say({ self = dyr, other = delver, message = "Hail" })
+M.check("Dyrginal: hail asks for the Mark", said("Hand me the Mark"))
+M.clear_calls()
+event_trade({ self = dyr, other = delver, trade = M.trade(dyr, delver, { MARK }) })
+M.check("Dyrginal: Krepp's delver hands in the Mark", P.flagged(delver, "dyrg_marked"))
+M.clear_calls()
+event_trade({ self = dyr, other = delver, trade = M.trade(dyr, delver, { MARK }) })
+M.check("Dyrginal: a second Mark is returned", M.trade_left[MARK] == 1 and M.count("ReturnHandinItems") == 1)
+M.clear_calls()
+event_say({ self = dyr, other = delver, message = "challenge" })
+M.check("Dyrginal: 'challenge' with the Mark in spawns the legionnaire", M.count("unique_spawn") == 1 and P.flagged(delver, "legion_up"))
+M.clear_calls()
+event_say({ self = dyr, other = delver, message = "Hail" })
+M.check("Dyrginal: hail while the challenge is live points to the Herald", said("Token of War"))
+M.done()
