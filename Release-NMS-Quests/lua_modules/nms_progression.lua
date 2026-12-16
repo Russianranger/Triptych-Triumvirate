@@ -91,13 +91,16 @@ local function raw_progress(client, stage)
     return eq.get_data(tostring(client:AccountID()) .. "-progress-flag-" .. tostring(stage))
 end
 
+-- Objective names are lowercased on read, as plugin::is_stage_complete and
+-- plugin::GetSubflag do (FORK_FIXES.md F13). SetSubflag writes them in lower
+-- case, but an imported or older save can hold "Saryrn=1".
 function M.get_stage_progress(client, stage)
     local raw = raw_progress(client, stage)
     local out = {}
     if raw and raw ~= "" then
         for pair in raw:gmatch("[^;]+") do
             local k, v = pair:match("^([^=]+)=(.*)$")
-            if k then out[k] = v end
+            if k then out[k:lower()] = v end
         end
     end
     return out
@@ -111,7 +114,7 @@ function M.stage_complete(client, stage)
     end
     local prog = M.get_stage_progress(client, stage)
     for _, r in ipairs(reqs) do
-        if prog[r] ~= "1" then
+        if prog[r:lower()] ~= "1" then
             return false
         end
     end
