@@ -10,6 +10,9 @@ string.findi = function(s, p) return string.find(s:lower(), p:lower(), 1, true) 
 Event = setmetatable({}, { __index = function(_, k) return k end })
 MT = setmetatable({}, { __index = function(_, k) return k end })
 SpecialAbility = setmetatable({}, { __index = function(_, k) return k end })
+Class = { WARRIOR = 1, CLERIC = 2, PALADIN = 3, RANGER = 4, SHADOWKNIGHT = 5, DRUID = 6, MONK = 7,
+  BARD = 8, ROGUE = 9, SHAMAN = 10, NECROMANCER = 11, WIZARD = 12, MAGICIAN = 13, ENCHANTER = 14,
+  BEASTLORD = 15, BERSERKER = 16 }
 
 local next_id = 1000
 M.calls, M.data, M.entities, M.handlers, M.timers = {}, {}, {}, {}, {}
@@ -114,6 +117,16 @@ function Mob:GetHateList()
 end
 function Mob:WipeHateList() rec("WipeHateList", self); self.hate = {} end
 function Mob:SetInvul(v) self.invul = v; rec("SetInvul", self, v) end
+function Mob:GetBucket(k) return (self.buckets or {})[k] or "" end
+function Mob:SetBucket(k, v) self.buckets = self.buckets or {}; self.buckets[k] = tostring(v); rec("SetBucket", self, k, v) end
+function Mob:IsTaskCompleted(t) return (self.tasks_done or {})[t] == true end
+function Mob:IsTaskActive(t) return (self.tasks_active or {})[t] == true end
+function Mob:HasClass(id) return (self.classes or {})[id] == true end
+function Mob:GetClass() return self.class or 0 end
+function Mob:GetRace() return self.race or 0 end
+function Mob:IsRaidGrouped() return self.raid == true end
+function Mob:AddToHateList(m, h) rec("AddToHateList", self, m, h) end
+function Mob:SetScale(v) self.scale = v; rec("SetScale", self, v) end
 function Mob:RemoveItem(id, n)
   for i, it in ipairs(self.items) do if it == id then table.remove(self.items, i); break end end
 end
@@ -162,6 +175,12 @@ function EL:GetNPCList() return { entries = npc_iter() } end
 function EL:GetMobByNpcTypeID(t) for _, e in ipairs(M.entities) do if e.npc_type == t then return e end end return INVALID end
 EL.GetNPCByNPCTypeID = EL.GetMobByNpcTypeID
 function EL:IsMobSpawnedByNpcTypeID(t) return EL.GetMobByNpcTypeID(self, t).valid end
+function EL:GetClientList()
+  local list = {}
+  for _, e in ipairs(M.entities) do if e.client then list[#list + 1] = e end end
+  local i = 0
+  return { entries = function() i = i + 1; return list[i] end }
+end
 function EL:GetSpawnByID(id) return M.mob({ spawn_id = id }) end
 function EL:GetMobID(id) for _, e in ipairs(M.entities) do if e.id == id then return e end end return INVALID end
 
@@ -209,6 +228,8 @@ function eq.get_data(k) return M.data[k] or "" end
 function eq.set_data(k, v) M.data[k] = v; rec("set_data", k, v) end
 function eq.get_zone_instance_id() return 0 end
 function eq.get_zone_id() return M.zone_id end
+M.qglobals = {}
+function eq.get_qglobals() return M.qglobals end
 function eq.delete_global(n) rec("delete_global", n) end
 function eq.set_global(...) rec("set_global", ...) end
 function eq.ChooseRandom(a, ...) return a end
@@ -237,6 +258,7 @@ end
 function M.reset()
   M.calls, M.data, M.entities, M.handlers, M.timers = {}, {}, {}, {}, {}
   M.self, M.on_spawn, M.next_hp = nil, nil, nil
+  M.qglobals = {}
 end
 function M.load(path)
   local f = assert(loadfile(QUESTS .. "/" .. path, "t"))

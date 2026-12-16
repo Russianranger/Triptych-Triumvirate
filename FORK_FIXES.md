@@ -76,8 +76,8 @@ logic. They run the fork's own files against mocks:
 
 | Folder | Covers | Needs |
 |--------|--------|-------|
-| `lua/` | F13, F23, F26, F27/F100, F36, F39, F48, F57, F67, F98, F99 (`eqmock.lua` stands in for the quest API) | `luajit`, `lua5.1`, `lua5.4` or `lua` (or `--lua PATH`, or `FORK_FIXTURES_LUA`) |
-| `perl/` | F05, F15 (Morvain), F73 | `perl` |
+| `lua/` | F13, F23, F26, F27/F100, F36, F39, F48, F57, F67, F98, F99, F111, F114-F117, F120 (`eqmock.lua` stands in for the quest API) | `luajit`, `lua5.1`, `lua5.4` or `lua` (or `--lua PATH`, or `FORK_FIXTURES_LUA`) |
+| `perl/` | F05, F15 (Morvain), F73, F112 (with F77/F82), F113 | `perl` |
 | `cpp/` | F19 (`CheckAugmentSocket`), F38/F79/F70 (`NPC::CheckHandin`), F44 (`aa_preview.h`), compiled on their own from the server source | `g++` or `clang++` (C++20) |
 | `sql/` | F26 door SQL on the release rows | Python's `sqlite3` |
 
@@ -202,6 +202,16 @@ fixture passes, and all but the shroud one fail on `main` before these fixes.
 | F108 | `global/St_Nicholas.pl` | `CastSpell(15911, $caster_id)`; `$caster_id` is only set in spell events. | `$npc->GetID()`. |
 | F109 | `erudnext/Rarnan_Lapice.lua`, `erudnint/Akbaq_Salid.lua`, `everfrost/Megan_OReilly.lua`, `everfrost/Trankia.lua`, `felwithea/Seria_Woodwind.lua`, `felwithea/Terren_Starwatcher.lua`, `felwithea/Yeolarn_Bronzeleaf.lua`, `felwitheb/Yuin_Starchaser.lua`, `gfaydark/Regren.lua`, `greatdivide/Bekerak_Coldbones.lua`, `poinnovation/Nitram_Anizok.lua`, `poknowledge/Illusionist_Lobaen.lua`, `poknowledge/Jahzo_Hammertail.lua`, `qey2hh1/Vilnius_the_Small.lua`, `qeynos/Chesgard_Sydwen.lua`, `steamfont/` and `steamfontmts/#Findleznax_Grimblewimbus.lua`, `wallofslaughter/Korshawn.lua` | Perl-style `$name`, `$class` and `$race` inside Lua strings (20 lines) were said literally. | Concatenates `e.other:GetCleanName()`, `GetClassName()` or `GetRaceName()`. |
 | F110 | `lakerathe/Princess_Lenya_Thex.pl`, `tox/38139.pl`, `wakening/Berzerker_Dolvad.pl`, `Berzerker_Voldak.pl`, `Corporal_Hlash.pl`, `Disciple_Atharm.pl` | `$timer == "name"` is numeric and true for any two names. Dolvad tested `onset` while his timer is `onset2`, which only worked through that. | `eq`; Dolvad tests `onset2`. |
+| F111 | `kaladima/a_wedding_guest.lua` | The keg wedding's guests sent their checkpoint and objector signals from `event_spell_effect`, which the server only raises on the spell's own script (`global/spells/<id>`), never on an NPC's. The controller's buff poll covered checkpoints 1-4, but Keg Blast (Gale Force 8328) is an instant stun with no buff, so the objectors were never counted and the wedding could not be won. | `event_cast_on`, raised on the NPC's script for every spell that lands (area spells included), with `e.spell:ID()`. |
+| F112 | `corathus/player.pl` | `elsif($task_id = 500153)` assigned instead of comparing, so every later task fell into the sandwich branch: the captain's tasks and Izzik's dailies never reached their own branches, which made F77 and F82 dead code. | `==`. |
+| F113 | `katta/a_vah_shir_courier.pl` | File-scope `my $x = $npc->GetX()` (and `$y`, `$z`, `$h`) ran when the script loaded, before `$npc` was exported, so the load died: the courier never signalled Roshawna Rhorer to raise the reanimated Vah Shir (Rakshasa Skulls). `quest::forcedooropen()` also had no door id. | The declarations are gone; the waypoint test uses the exported position; door 16 (KATDOOR302 beside waypoint 8). ProjectEQ's commented-out dialogue is left. |
+| F114 | `atiiki/418020.lua`, `418071.lua`, `zhisza/423936.lua`, `solteris/encounters/mistresses.lua` | `e.message:find("hail")` is case-sensitive, so the client's "Hail, <name>" never matched (also "ready", "repair", "help" typed with a capital, and the sisters' "prime N"). | `findi`; the prime match lowercases the message. |
+| F115 | `lopingplains/player.lua` (new), `lua_modules/sof_loping_aa.lua` (new), `lopingplains/443155.lua`, `443164.lua` | Vrald and Dwinn paid 2 and 3 AA for 302000 and 302009 from `event_task_complete` in NPC scripts; the server raises that event only on player scripts, so nobody was paid. | The zone player script pays on completion (both tasks end in Loping Plains); a character bucket pays each once, and the givers pay on hail anyone who finished earlier. The same dead pattern in the Bloodmoon mission givers only fed a bucket nothing reads, `rage/374001.lua` already pays on hail and `dragonscale/442097.lua` only printed a line, so those are left. |
+| F116 | `illsalinc/Guardian_of_the_Pit.lua` | `ipairs(cl.entries)`: `entries` is an iterator, not a table, so the call errored after the Captain spawned; he stood idle and the two legionnaires never spawned. | `for c in cl.entries do`. |
+| F117 | `freeportwest/Taxonomist_Darwin_Grisk.lua` | ProjectEQ's copy compared `Class()` (which returns "Bard") with lower-case names, so every class got the caster reward; it never set the `grisk` flag Assistant T'os checks, handed the Warded Chest to anyone and could not reach its "returned safely" line. | The corrected `freportw/` script. |
+| F118 | 33 hand-ins in 27 scripts (20 Lua, 13 Perl; list in the commit) | The hand-in check came first and a class, level, faction, flag, carried-item, spawn or currency test came after it, so a player who failed the later test lost the items (F100's pattern outside the Plane of War). | Every other condition runs before the hand-in check. Anson McBale also uses `HasClass(Class.ROGUE)`; the Purveyor of Glamour checks the Triune balance before taking the item. |
+| F119 | `txevu/#Vrex_Stonemaster_Veset.lua` | `MT.SayEcho0` does not exist, so `MessageClose` got nil and the death line never appeared. | `MT.SayEcho`. |
+| F120 | `global/items/CHRMGroupHPVal.lua`, `CHRMBrotherhood.lua` | Looped over group slots 1-6 with `if member` (a wrapper that is always true): slot 0 was skipped and an empty slot counted, so the HP charm gave every grouped owner the top 1.5 scale. Same in ProjectEQ. | Slots 0-5, `member.valid`; Brotherhood skips the owner (five matching members give 1.0). |
 
 `ANDROID_TRASC.md`'s sync line was also brought up to `bdf5c716` (documentation only).
 
@@ -227,9 +237,9 @@ fixture passes, and all but the shroud one fail on `main` before these fixes.
 - **Jaggedpine gnoll war** (`jaggedpine/encounters/jpfwar.lua`). Nothing starts its
   first `gnollspawn` timer on NPC 181192, so the war never begins on its own. Starting
   it needs a decision (when, and how often gnolls arrive), so it was not guessed.
-- **`katta/a_vah_shir_courier.pl`** is unfinished upstream: most of it is commented
-  out, file-scope `my $x` shadows the exported position so the waypoint checks never
-  match, and `quest::forcedooropen()` has no door id.
+- **`katta/a_vah_shir_courier.pl`** is unfinished upstream: most of its dialogue is
+  commented out. F113 made the live part work (the script loads, the waypoint door
+  opens and its death signals Roshawna); the commented-out scene is left as is.
 - **Vacurasa of the Dark** (`poknowledge`) offers [enter the chapel] with no handler;
   the wedding-chapel feature does not exist here (NMS marriages are player-run).
 - **`client_process.cpp` `if (false && RuleB(Custom, ServerAuthStats) ...)`** is this

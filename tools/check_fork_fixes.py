@@ -669,17 +669,62 @@ FIXES = [
         absent([Q + "lakerathe/Princess_Lenya_Thex.pl", Q + "tox/38139.pl", Q + "wakening/Berzerker_Dolvad.pl", Q + "wakening/Berzerker_Voldak.pl", Q + "wakening/Corporal_Hlash.pl", Q + "wakening/Disciple_Atharm.pl"], r'\$timer\s*==\s*"'),
         absent(Q + "wakening/Berzerker_Dolvad.pl", r'\$timer\s*(?:==|eq)\s*"onset"'),
     ]),
+    ("F111", "Kaladim keg wedding guests report spells through event_cast_on", [
+        absent(Q + "kaladima/a_wedding_guest.lua", r"function event_spell_effect\b"),
+        required(Q + "kaladima/a_wedding_guest.lua", r"function event_cast_on\(e\)[\s\S]*e\.spell:ID\(\)"),
+    ]),
+    ("F112", "Corathus task completions compare the task id (no assignment in a condition)", [
+        absent(Q + "corathus/player.pl", r"\$task_id\s*=\s*500153"),
+        absent(ALL_PERL, r"\b(?:if|elsif|unless)\s*\(\s*\$\w+\s*=\s*\d+\s*\)"),
+    ]),
+    ("F113", "Katta courier loads, uses the exported position and opens door 16", [
+        absent(Q + "katta/a_vah_shir_courier.pl", r"(?m)^\s*my\s+\$[xyzh]\s*=\s*\$npc->|forcedooropen\(\)"),
+        required(Q + "katta/a_vah_shir_courier.pl", r"quest::forcedooropen\(16\)"),
+    ]),
+    ("F114", "Lua say handlers match Hail case-insensitively", [
+        absent(ALL_LUA, r'message:find\(\s*"[Hh]ail'),
+        absent([Q + "atiiki/418020.lua", Q + "zhisza/423936.lua"], r'message:find\("(?:ready|repair)"\)'),
+    ]),
+    ("F115", "Loping Plains AA rewards are paid from the player script", [
+        exists(Q + "lopingplains/player.lua"),
+        exists(Q + "lua_modules/sof_loping_aa.lua"),
+        required(Q + "lopingplains/player.lua", r"loping_aa\.grant\(e\.self, e\.task_id\)"),
+        absent([Q + "lopingplains/443155.lua", Q + "lopingplains/443164.lua"], r"function event_task_complete"),
+    ]),
+    ("F116", "Lua lists are iterated with for x in list.entries", [
+        absent(ALL_LUA, r"\bi?pairs\(\s*[\w.:()]*\.entries\s*\)"),
+        required(Q + "illsalinc/Guardian_of_the_Pit.lua", r"for c in cl\.entries do"),
+    ]),
+    ("F117", "West Freeport's Taxonomist Grisk runs the corrected Luggald Rumors script", [
+        absent(Q + "freeportwest/Taxonomist_Darwin_Grisk.lua", r':Class\(\)\s*==\s*"[a-z]'),
+        required(Q + "freeportwest/Taxonomist_Darwin_Grisk.lua", r'eq\.set_global\("grisk", "2"'),
+    ]),
+    ("F118", "Hand-ins test every other condition first (all zones)", [
+        absent(ALL_LUA, r"check_turn_in\(e\.trade,\s*\{[^{}]*\}\)\s*\)?\s*and\b"),
+        absent(ALL_PERL, r"plugin::check_handin\([^()]*\)\s*\)?\s*(?:&&|\band\b)(?!\s*plugin::SpendTriuneOfFate)"),
+    ]),
+    ("F119", "Lua message types exist (Txevu Vrex Stonemaster)", [
+        absent(ALL_LUA, r"\bMT\.SayEcho0\b"),
+    ]),
+    ("F120", "Group charms read group slots 0-5 and skip empty slots", [
+        absent([Q + "global/items/CHRMGroupHPVal.lua", Q + "global/items/CHRMBrotherhood.lua"], r"for i = 1,6,1 do"),
+        required([Q + "global/items/CHRMGroupHPVal.lua", Q + "global/items/CHRMBrotherhood.lua"], r"member\.valid"),
+    ]),
 ]
 
 
 def expand(paths):
+    """Paths for a check. Wildcards skip retired content: glob already skips
+    hidden folders such as .disabled/, and folders named *.DISABLED are dropped
+    too, since the server never loads them."""
     if isinstance(paths, str):
         paths = [paths]
     out = []
     for p in paths:
         full = os.path.join(ROOT, p)
         if any(ch in p for ch in "*?["):
-            out.extend(sorted(glob.glob(full, recursive=True)))
+            out.extend(f for f in sorted(glob.glob(full, recursive=True))
+                       if not any(part.endswith(".DISABLED") for part in rel(f).split("/")))
         else:
             out.append(full)
     return out
