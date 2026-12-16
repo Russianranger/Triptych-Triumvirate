@@ -4362,22 +4362,10 @@ bool Client::CheckDoubleAttack()
 	bonus_double_attack = aabonuses.DoubleAttackChance + spellbonuses.DoubleAttackChance + itembonuses.DoubleAttackChance;
 
 
-	//Negate Speed of the Knight if not 2Hing
-	if ((HasClass(Class::Paladin) || HasClass(Class::ShadowKnight)) && !HasTwoHanderEquipped()) {
-		LogCombatDetail("Knight class without a 2 hand weapon equipped. Negating Speed of the Knight");
-		// Fork fix (FORK_FIXES.md): look up the rank the character owns. This used to
-		// compare GetMaxLevel() (a rank count) with the rank ids below, so it never
-		// matched, and it subtracted [i][2], which reads past each two-column row.
-		AA::Ability *sotk = zone->GetAlternateAdvancementAbility(203); //Speed of the Knight
-		AA::Rank *sotk_rank = sotk ? sotk->GetRankByPointsSpent(GetAAByAAID(203)) : nullptr;
-		const uint16 sotk_rank_base1_map[16][2] = {{602,2},{603,5},{604,8},{1533,11},{1534,14},{1535,17},{4758,27},{4759,28},{4760,29},{5580,30},{5581,31},{5582,32},{10685,34},{10686,39},{10687,45},{13610,47}};
-		for(uint8 i=0; sotk_rank && i<16; i++) {
-			if(sotk_rank_base1_map[i][0] == sotk_rank->id) {
-				bonus_double_attack -= sotk_rank_base1_map[i][1];
-				break;
-			}
-		}
-	}
+	// Speed of the Knight (AA 203) is effect 266, ExtraAttackChance, which only
+	// feeds the two-handed extra attack in Client::DoAttackRounds. It never adds
+	// to DoubleAttackChance, so a knight without a two-hander has nothing to lose
+	// here (FORK_FIXES.md F17).
 
 	//Use skill calculations otherwise, if you only have AA applied GiveDoubleAttack chance then use that value as the base.
 	if (skill) {
