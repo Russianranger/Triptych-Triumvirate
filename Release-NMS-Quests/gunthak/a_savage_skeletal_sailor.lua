@@ -21,7 +21,7 @@ function event_death_complete(e)
     -- GetGlobal returns "Undefined" (a true value) when unset; "1" means the quest is started and no spirit has spawned yet
     if client:IsGrouped() then -- if client is grouped, loop through client's group and look for people who need the spirits
         local other_group = client:GetGroup();
-        for i = 0, other_group:GroupCount()-1 do
+        for i = 0, 5 do -- all six slots: a departed member can leave a gap below GroupCount()
             local player = other_group:GetMember(i);
             if player.valid and player:IsClient() then -- skip mercs and bots
                 -- check for clerics and paladins. stop looking for each one once you find it (so they don't get overwritten by other group members)

@@ -11,8 +11,9 @@ task_ids = require('task_ids')
 -- Move the group members standing within `distance` of (src_x, src_y, src_z).
 -- The script called MoveGroup but never defined it (pojustice/201437.lua has
 -- its own copy), so groups could not depart or enter the Thunder Dome.
+-- All six slots are read: a departed member can leave a gap, so 0..GroupCount()-1 can miss someone.
 local function MoveGroup(group, src_x, src_y, src_z, distance, tgt_x, tgt_y, tgt_z, tgt_h)
-	for i = 0, group:GroupCount() - 1 do
+	for i = 0, 5 do
 		local member = group:GetMember(i);
 		if member ~= nil and member.valid and member:IsClient() then
 			local client = member:CastToClient();
