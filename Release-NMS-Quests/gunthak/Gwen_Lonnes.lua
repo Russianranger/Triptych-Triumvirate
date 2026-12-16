@@ -27,7 +27,7 @@ function event_trade(e)
         eq.set_global("relics_of_the_luggalds","1",0,"F");
         e.other:QuestReward(e.self,0,0,0,0,59057,175000); -- Dark Cord of Broken Skull
 
-    elseif(item_lib.check_turn_in(e.trade, {item1 = 59057, item2 = 59058, item3 = 59059}) and eq.get_qglobals(e.self,e.other)["relics_of_the_luggalds"] == "1") then -- Jar of Broken Skill Clain Ink, Dark Ore Amulet, Dark Cord of Broken Skull
+    elseif(eq.get_qglobals(e.self,e.other)["relics_of_the_luggalds"] == "1" and item_lib.check_turn_in(e.trade, {item1 = 59057, item2 = 59058, item3 = 59059})) then -- Jar of Broken Skill Clain Ink, Dark Ore Amulet, Dark Cord of Broken Skull
         e.self:Emote("takes the stone from you and dips her finger in the jar of ink. She then begins to mark runes all across the surface of the stone. She then takes the stone and hangs it from your dark cord and hands it back to you. 'I find it hard to believe you managed to do this " .. e.other:GetCleanName() .. ", but I have kept my promise. I have either vastly overestimated the Luggalds or I have considerably understestimated you.");
         eq.delete_global("relics_of_the_luggalds");
         e.other:QuestReward(e.self,0,0,0,0,59060,500000); -- Amulet of Dark Waters

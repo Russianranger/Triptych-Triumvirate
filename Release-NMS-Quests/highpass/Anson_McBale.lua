@@ -18,7 +18,7 @@ end
 
 function event_trade(e)
 	local item_lib = require("items");
-	if(item_lib.check_turn_in(e.trade, {item1 = 28014}) and e.other:Class() == "Rogue" and e.other:GetLevel() >= 50) then
+	if(e.other:HasClass(Class.ROGUE) and e.other:GetLevel() >= 50 and item_lib.check_turn_in(e.trade, {item1 = 28014})) then
 		e.self:Say("Ah, we have been expecting this. Let me get Stanos, he will want to inspect it first, but here are your coins.");
 		e.other:Ding();
 		e.other:Faction(332,50,0); -- Faction: Highpass Guards
