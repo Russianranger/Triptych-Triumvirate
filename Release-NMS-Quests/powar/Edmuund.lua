@@ -15,6 +15,15 @@ local SOKES_MISSIVE = 86295
 
 local function edmuund_stage(c) return tonumber(P.get(c, "edmuund_stage")) or 0 end
 
+-- Stage 5 (fork fix, FORK_FIXES.md F27): the missive is delivered and the test
+-- is pending until Edmuund the Bold falls (his death sets the stage back to 0
+-- and the "edmuund" flag), so a wipe or a restart can call him again.
+local function call_the_test(e)
+  if not eq.get_entity_list():IsMobSpawnedByNpcTypeID(P.NPC.edmuund_bold) then
+    eq.unique_spawn(P.NPC.edmuund_bold, 0, 0, e.self:GetX() - 30, e.self:GetY() - 30, e.self:GetZ(), 0)
+  end
+end
+
 function event_say(e)
   local c = e.other
   local standing, _ = P.standing(c, "tamrel")
@@ -35,6 +44,8 @@ function event_say(e)
         P.say(e, "My thanks. Now the message: take Edmuund's Message to Soke of Storms — a goblin in the blacksmith depths of the Plane of Tactics. He owes me a word, and the word must be earned.")
       elseif stage == 4 then
         P.say(e, "The missive! Give it here — and stand back. If Soke spoke truly, my test walks through that door in moments.")
+      elseif stage == 5 then
+        P.say(e, "Your test still waits for you. Say 'test' and I will send it in again.")
       end
     else
       P.say(e, "Edmuund looks through you. Come back when Tamrel calls you warm.")
@@ -42,6 +53,9 @@ function event_say(e)
   elseif e.message:findi("test") and stage == 0 and standing >= 50 then
     P.set(c, "edmuund_stage", "1")
     P.say(e, "Then the test begins. Four Hearts of the Colossus — the colossi at the back wall of the Field of Blood. Bring them.")
+  elseif e.message:findi("test") and stage == 5 then
+    call_the_test(e)
+    P.say(e, "Then face it. The strongest version of you, as promised.")
   end
 end
 
@@ -62,9 +76,11 @@ function event_trade(e)
     P.set(c, "edmuund_stage", "4")
     e.other:SummonItem(EDMUUNDS_MESSAGE)
     P.say(e, "Gorod's medallion, home at last, and my case with it. One more errand, and it is the strangest: carry my message to Soke of Storms in the blacksmith depths of the Plane of Tactics. He will make you earn the reply.")
-  elseif stage == 4 and item_lib.check_turn_in(e.trade, { item1 = EDMUUNDS_MESSAGE, item2 = SOKES_MISSIVE }) then
-    P.set(c, "edmuund_stage", "0")
-    eq.unique_spawn(P.NPC.edmuund_bold, 0, 0, e.self:GetX() - 30, e.self:GetY() - 30, e.self:GetZ(), 0)
+  elseif stage == 4 and P.flagged(c, "soke_done") and item_lib.check_turn_in(e.trade, { item1 = SOKES_MISSIVE }) then
+    -- Soke keeps Edmuund's Message when the challenge starts, so the missive
+    -- alone completes the errand; soke_done proves it was earned.
+    P.set(c, "edmuund_stage", "5")
+    call_the_test(e)
     e.self:Emote("reads the missive, bellows with laughter, and strides out of the room.")
     P.say(e, "Soke's word, earned and delivered! Then the test is simple at last: I have told the room to send in the strongest version of you. Defeat it, and you are worthy in every book that matters.")
   else
