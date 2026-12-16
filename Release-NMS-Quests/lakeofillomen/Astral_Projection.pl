@@ -6,7 +6,9 @@ sub EVENT_SAY {
 }
 
 sub EVENT_ITEM {
- if((plugin::check_handin(\%itemcount, 1687 => 1)) && ($ulevel>=46) && ($class eq "Monk")){
+ # Level and class first, so an ineligible player keeps the Eye. HasClassID(7)
+ # counts Monk as any of a multiclass character's classes (FORK_FIXES.md F66).
+ if (($ulevel >= 46) && $client->HasClassID(7) && plugin::check_handin(\%itemcount, 1687 => 1)) {
    my $x = $npc->GetX();
    my $y = $npc->GetY();
    my $z = $npc->GetZ();
