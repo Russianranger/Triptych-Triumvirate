@@ -570,6 +570,29 @@ FIXES = [
         absent([Q + "kaladima/Bloodforge_Brigade.pl", Q + "kaladima/a_Bloodforge_Captain.pl"], r"sub EVENT_TIMER[\s\S]*\$combat_state"),
         absent(Q + "qinimi/#Trigger_Qinimi_1.pl", r"GetMember\(\$count\)->GetName\(\)"),
     ]),
+    ("F104", "Defending the Lair abilities read the spoken word from $text", [
+        absent(Q + "soldungb/player.pl", r"lc\(\$message\)"),
+    ]),
+    ("F105", "Throes of Contagion failure timer passes the mob to SpellFinished", [
+        absent(Q + "thundercrest/encounters/throes_of_contagion.lua", r"SpellFinished\(\s*6776\s*,\s*mob:GetID\(\)"),
+    ]),
+    ("F106", "Tacvi Spiritual Wake passes e.self to SpellFinished", [
+        absent(Q + "tacvi/encounters/tmcv.lua", r"SpellFinished\(\s*6495\s*,\s*e\.self:GetID\(\)"),
+    ]),
+    ("F107", "Eye of Veeshan and greater sphinx cast at the target's id", [
+        absent([Q + "airplane/Eye_of_Veeshan.pl", Q + "airplane/a_greater_sphinx.pl"], r"CastSpell\(\s*982\s*,\s*\$target\s*\)"),
+        present([Q + "airplane/Eye_of_Veeshan.pl", Q + "airplane/a_greater_sphinx.pl"], r"return unless \$target;"),
+    ]),
+    ("F108", "St. Nicholas casts at his own id", [
+        absent(Q + "global/St_Nicholas.pl", r"\$caster_id"),
+    ]),
+    ("F109", "Lua NPCs do not say a literal $name, $class or $race", [
+        absent([Q + "erudnext/Rarnan_Lapice.lua", Q + "erudnint/Akbaq_Salid.lua", Q + "everfrost/Megan_OReilly.lua", Q + "everfrost/Trankia.lua", Q + "felwithea/Seria_Woodwind.lua", Q + "felwithea/Terren_Starwatcher.lua", Q + "felwithea/Yeolarn_Bronzeleaf.lua", Q + "felwitheb/Yuin_Starchaser.lua", Q + "gfaydark/Regren.lua", Q + "greatdivide/Bekerak_Coldbones.lua", Q + "poinnovation/Nitram_Anizok.lua", Q + "poknowledge/Illusionist_Lobaen.lua", Q + "poknowledge/Jahzo_Hammertail.lua", Q + "qey2hh1/Vilnius_the_Small.lua", Q + "qeynos/Chesgard_Sydwen.lua", Q + "steamfont/#Findleznax_Grimblewimbus.lua", Q + "steamfontmts/#Findleznax_Grimblewimbus.lua", Q + "wallofslaughter/Korshawn.lua"], r'"[^"\n]*\$(?:name|class|race)\b'),
+    ]),
+    ("F110", "Timer names are compared with eq", [
+        absent([Q + "lakerathe/Princess_Lenya_Thex.pl", Q + "tox/38139.pl", Q + "wakening/Berzerker_Dolvad.pl", Q + "wakening/Berzerker_Voldak.pl", Q + "wakening/Corporal_Hlash.pl", Q + "wakening/Disciple_Atharm.pl"], r'\$timer\s*==\s*"'),
+        absent(Q + "wakening/Berzerker_Dolvad.pl", r'\$timer\s*(?:==|eq)\s*"onset"'),
+    ]),
 ]
 
 
