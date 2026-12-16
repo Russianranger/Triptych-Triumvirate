@@ -6,8 +6,9 @@
 # plugin::achievement_lore_* calls reference a plugin its repo does not ship)
 # and adds the mesa savage-beast hint from the reconstructed 394227.pl.
 #
-# Fork fix (FORK_FIXES.md F05). This NPC has quest globals switched off in the
-# database (npc_types.qglobal = 0), so %qglobals is always empty in its events.
+# Fork fix (FORK_FIXES.md F05). This NPC had quest globals switched off in the
+# release database (npc_types.qglobal = 0), so %qglobals was empty in its events;
+# the fork SQL for F123 switches them on.
 # The Charm of Lore state is per character and now lives in character data
 # buckets; an older charm_of_lore global is still honoured where quest globals
 # are switched on. Artifacts are only taken from an enrolled player, each

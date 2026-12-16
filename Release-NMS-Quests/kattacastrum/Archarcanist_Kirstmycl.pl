@@ -1,7 +1,8 @@
 # Archarcanist Kirstmycl - Katta Castrum portal activation (tasks 600221-600223).
 #
-# Fork fix (FORK_FIXES.md F73). This NPC has quest globals switched off in the
-# database (npc_types.qglobal = 0), so %qglobals is always empty in its events.
+# Fork fix (FORK_FIXES.md F73). This NPC had quest globals switched off in the
+# release database (npc_types.qglobal = 0), so %qglobals was empty in its events;
+# the fork SQL for F123 switches them on.
 # - The portal stage stays server-wide, as before, but lives in a global data
 #   bucket. A stage left in the old portal_task global is still honoured where
 #   quest globals are switched on.
