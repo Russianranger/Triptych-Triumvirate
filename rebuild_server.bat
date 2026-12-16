@@ -1,7 +1,8 @@
 @echo off
 cd /d "%~dp0Release-NMS-Server"
-REM Fork fix (FORK_FIXES.md): find CMake instead of assuming the VS 2026 ("18")
+REM Fork fix (FORK_FIXES.md F21): find CMake instead of assuming the VS 2026 ("18")
 REM install path. Tries VS 2026, then VS 2022 (the README toolchain), then PATH.
+REM This rebuilds the existing Build folder, whose generator build_server.bat chose.
 set "CMAKE_EXE=%ProgramFiles%\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
 if not exist "%CMAKE_EXE%" set "CMAKE_EXE=%ProgramFiles%\Microsoft Visual Studio\2022\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
 if not exist "%CMAKE_EXE%" set "CMAKE_EXE=cmake"
