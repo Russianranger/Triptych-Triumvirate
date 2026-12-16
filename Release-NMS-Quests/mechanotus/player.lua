@@ -1,11 +1,15 @@
--- mechanotus/player.lua -- the Majestic Mansion entrance (doorid 300).
+-- mechanotus/player.lua -- the Majestic Mansion entrance (door id 120).
 -- Faithful 8-tooth puzzle: clicking the door reports how many teeth of
 -- the configurable Clockwork Key (36445) are aligned; the key is slid
 -- one tooth per click (global/items/8838.lua) with a 6s tooth advance.
 -- At 8/8 the key is keyringed and the door zones you into the Mansion.
 local prog = require("sof_progression")
 
-local MANSION_DOOR = 300
+-- Fork fix (FORK_FIXES.md F26): the door row used doorid 300, which the
+-- server truncates to its 8-bit id 44, already OBJ_HANDLE_B, so clicks never
+-- reached this script. utils/sql/fork/2026_12_16_mechanotus_mansion_door_id.sql
+-- moves the door to the unused id 120.
+local MANSION_DOOR = 120
 
 -- mansion static zone-in, main entry hall (TUNABLE)
 local MANSION_IN = { x = 0, y = 430, z = 52, h = 0 }
