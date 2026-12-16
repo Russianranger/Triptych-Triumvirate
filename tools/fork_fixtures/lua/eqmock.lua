@@ -6,6 +6,22 @@ local M = {}
 local QUESTS = os.getenv("QUESTS") or ((os.getenv("FIXTURES") or ".") .. "/../../../Release-NMS-Quests")
 package.path = QUESTS .. "/lua_modules/?.lua;" .. package.path
 unpack = unpack or table.unpack
+-- LuaJIT (the server) has the "bit" library; plain Lua 5.x gets a small band()
+if not pcall(require, "bit") then
+  package.preload.bit = function()
+    local function band(a, b)
+      a, b = math.floor(a), math.floor(b)
+      local r, v = 0, 1
+      while a > 0 and b > 0 do
+        local x, y = a % 2, b % 2
+        if x == 1 and y == 1 then r = r + v end
+        a, b, v = (a - x) / 2, (b - y) / 2, v * 2
+      end
+      return r
+    end
+    return { band = band }
+  end
+end
 string.findi = function(s, p) return string.find(s:lower(), p:lower(), 1, true) ~= nil end
 Event = setmetatable({}, { __index = function(_, k) return k end })
 MT = setmetatable({}, { __index = function(_, k) return k end })
@@ -71,15 +87,24 @@ function Mob:CastToMob() return self end
 function Mob:CharacterID() return self.char_id or 0 end
 function Mob:GetName() return self.name or "mob" end
 function Mob:GetCleanName() return self.name or "mob" end
-function Mob:GetX() return self.x end
-function Mob:GetY() return self.y end
-function Mob:GetZ() return self.z end
+-- like the server's null-safe wrappers, an empty (invalid) mob answers 0 / ""
+function Mob:GetX() return self.valid and self.x or 0 end
+function Mob:GetY() return self.valid and self.y or 0 end
+function Mob:GetZ() return self.valid and self.z or 0 end
 function Mob:GetHeading() return 0 end
 function Mob:CalculateDistance(x, y, z)
   return math.sqrt((self.x - x) ^ 2 + (self.y - y) ^ 2 + (self.z - z) ^ 2)
 end
-function Mob:GetHP() return self.hp end
-function Mob:GetMaxHP() return self.maxhp end
+function Mob:GetHP() return self.valid and self.hp or 0 end
+function Mob:GetMaxHP() return self.valid and self.maxhp or 0 end
+function Mob:GetHPRatio() return self.valid and self.hp * 100 / self.maxhp or 0 end
+function Mob:Heal() rec("Heal", self); if self.valid then self.hp = self.maxhp end end
+function Mob:GetNPCStat(stat) return self.valid and (self.stats or {})[stat] or 0 end
+function Mob:GetEntityVariable(k) return self.valid and (self.vars or {})[k] or "" end
+function Mob:SetEntityVariable(k, v)
+  if self.valid then self.vars = self.vars or {}; self.vars[k] = v end
+  rec("SetEntityVariable", self, k, v)
+end
 function Mob:SetHP(v) self.hp = v; rec("SetHP", self, v) end
 function Mob:Message(t, text) rec("Message", self, text) end
 function Mob:Say(text) rec("Say", self, text) end
@@ -122,6 +147,19 @@ function Mob:SetBucket(k, v) self.buckets = self.buckets or {}; self.buckets[k] 
 function Mob:IsTaskCompleted(t) return (self.tasks_done or {})[t] == true end
 function Mob:IsTaskActive(t) return (self.tasks_active or {})[t] == true end
 function Mob:HasClass(id) return (self.classes or {})[id] == true end
+-- multiclass: `class` is the primary class, `classes` holds the others
+function Mob:HasClassID(id) return self.valid and (self.class == id or (self.classes or {})[id] == true) or false end
+function Mob:GetClassesBitmask()
+  local m = 0
+  for id = 1, 16 do if self:HasClassID(id) then m = m + 2 ^ (id - 1) end end
+  return m
+end
+-- Client:Class() (client_ext) returns GetClassName(): the release rules
+-- (World:UseOldShadowKnightClassExport = true) spell class 5 "Shadowknight"
+local CLASS_NAME = { "Warrior", "Cleric", "Paladin", "Ranger", "Shadowknight", "Druid", "Monk", "Bard",
+  "Rogue", "Shaman", "Necromancer", "Wizard", "Magician", "Enchanter", "Beastlord", "Berserker" }
+function Mob:Class() return CLASS_NAME[self.class] or "" end
+function Mob:GetClassName() return CLASS_NAME[self.class] or "" end
 function Mob:GetClass() return self.class or 0 end
 function Mob:GetRace() return self.race or 0 end
 function Mob:IsRaidGrouped() return self.raid == true end
@@ -227,6 +265,12 @@ function eq.set_next_hp_event(hp) rec("set_next_hp_event", hp); M.next_hp = hp e
 function eq.get_data(k) return M.data[k] or "" end
 function eq.set_data(k, v) M.data[k] = v; rec("set_data", k, v) end
 function eq.get_zone_instance_id() return 0 end
+M.expedition_members = 0
+function eq.get_expedition()
+  return { valid = M.expedition_members > 0,
+    GetMemberCount = function() return M.expedition_members end,
+    SetLootEventBySpawnID = function(_, id, name) rec("SetLootEventBySpawnID", id, name) end }
+end
 function eq.get_zone_id() return M.zone_id end
 M.qglobals = {}
 function eq.get_qglobals() return M.qglobals end
@@ -258,6 +302,7 @@ end
 function M.reset()
   M.calls, M.data, M.entities, M.handlers, M.timers = {}, {}, {}, {}, {}
   M.self, M.on_spawn, M.next_hp = nil, nil, nil
+  M.expedition_members = 0
   M.qglobals = {}
 end
 function M.load(path)

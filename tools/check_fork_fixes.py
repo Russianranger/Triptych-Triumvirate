@@ -102,6 +102,78 @@ def same_match(paths, pattern, note):
 ALL_LUA = Q + "**/*.lua"
 ALL_PERL = [Q + "**/*.pl", P + "*.pl"]
 
+SOLTERIS = [Q + "solteris/encounters/" + f for f in (
+    "aprosis.lua", "astire.lua", "balreth.lua", "commodus.lua", "irissa.lua", "mistresses.lua", "two_gods.lua")]
+
+# F122: (old name, new name) under Release-NMS-Quests/
+F122_RENAMES = [
+    ("akheva/#Shei_Vinitras_.lua", "akheva/Shei_Vinitras.lua"),
+    ("crescent/Y`ssuria_the_Elder.pl", "crescent/Y-ssuria_the_Elder.pl"),
+    ("dreadspire/#Leavor_L`Eriat.lua", "dreadspire/#Leavor_L-Eriat.lua"),
+    ("droga/#a_savage_drogan_spider.pl", "droga/a_savage_drogan_spider.pl"),
+    ("everfrost/Granin_O'Gill.pl", "everfrost/Granin_O-Gill.pl"),
+    ("frozenshadow/Voknya.lua", "frozenshadow/#Voknya.lua"),
+    ("halas/Lebounde_ab_Dolmen.lua", "halas/1120002000.lua"),
+    ("icefall/Gnashclaw_Stonefed.pl", "icefall/#Gnashclaw_Stonefed.pl"),
+    ("icefall/Gorbak.pl", "icefall/#Gorbak.pl"),
+    ("icefall/Goreman.pl", "icefall/#Goreman.pl"),
+    ("icefall/Ironskull.pl", "icefall/#Ironskull.pl"),
+    ("icefall/Kregnad.pl", "icefall/#Kregnad.pl"),
+    ("icefall/Longbrow.pl", "icefall/#Longbrow.pl"),
+    ("icefall/Malgen.pl", "icefall/#Malgen.pl"),
+    ("icefall/Pack_Leader_Orgak.pl", "icefall/#Pack_Leader_Orgak.pl"),
+    ("icefall/Thunderfist.pl", "icefall/#Thunderfist.pl"),
+    ("icefall/Verkorn.pl", "icefall/#Verkorn.pl"),
+    ("innothule/Forager_Grik.lua", "innothule/Forager_Grikk.lua"),
+    ("jaggedpine/Nerdala_Darkcloud.lua", "jaggedpine/#Nerdala_Darkcloud.lua"),
+    ("jaggedpine/Pergan_Darkcloud.lua", "jaggedpine/#Pergan_Darkcloud.lua"),
+    ("nadox/Spiritseeker_Nadox.lua", "nadox/227074.lua"),
+    ("neriakb/Guard_D`Unnar.pl", "neriakb/Guard_D-Unnar.pl"),
+    ("poair/Lossenmachar.pl", "poair/#Lossenmachar.pl"),
+    ("ponightmare/Untel`Dak.lua", "ponightmare/Untel-Dak.lua"),
+    ("steppes/#Cartographer_Wyl`ard.pl", "steppes/#Cartographer_Wyl-ard.pl"),
+    ("steppes/#Commander_Drenkith_Zon`tak.pl", "steppes/#Commander_Drenkith_Zon-tak.pl"),
+    ("thurgadina/Initiate_Sirchthain.pl", "thurgadina/115176.pl"),
+    ("vexthal/#Diablo_Xi_Va_Temariel.pl", "vexthal/#Diabo_Xi_Va_Temariel.pl"),
+]
+
+F125_LUA = [Q + f for f in (
+    "bloodfields/Barowsar.lua", "bloodfields/Lenarsk.lua", "bloodfields/player.lua",
+    "causeway/#rng_trap.lua", "causeway/#warr_trap.lua", "causeway/Nerask.lua", "causeway/Vorkiev.lua",
+    "causeway/player.lua", "cazicthule/a_sickly_mosquito.lua", "chardokb/a_leprous_chokidai.lua",
+    "corathus/#Bellfast.lua", "dranik/earthshaker_trap.lua", "dranik/player.lua",
+    "draniksscar/#Karsor_the_Mad.lua", "draniksscar/#druid_trap.lua", "draniksscar/Korbuk_Brimblade.lua",
+    "draniksscar/Shorvock.lua", "draniksscar/Tibor.lua", "draniksscar/player.lua", "dreadlands/player.lua",
+    "droga/a_bloated_drogan_spider.lua", "droga/v1/a_bloated_drogan_spider.lua", "dulak/Ritald.lua",
+    "freeporteast/Cain_Darkmoore.lua", "freeporteast/Guard_Alayle.lua", "freeporteast/Kargek_Redblade.lua",
+    "freeporteast/Larn_Brugal.lua", "freeporteast/Toxdil.lua", "freeporteast/Wenden_Blackhammer.lua",
+    "freeporteast/peasant_woman.lua", "freeportwest/#Elder_Spirit_of_Enlightenment.lua",
+    "freeportwest/Arinna_Trueblade.lua", "freeportwest/Hyrill_Pon.lua", "freeportwest/Klom_Jysun.lua",
+    "freeportwest/Shana_Liskia.lua", "freportw/Larn_Brugal.lua", "global/items/CHRMBrotherhood.lua",
+    "global/items/CHRMCasterWeapon.lua", "global/items/CHRMLightMeleeWeap.lua",
+    "global/items/CHRMPlateWeapon.lua", "global/items/CHRMPriestWeapon.lua", "harbingers/player.lua",
+    "highpass/Anson_McBale.lua", "highpasshold/a_shady_Highpass_citizen.lua", "iceclad/player.lua",
+    "lua_modules/rof2_dodh_demi_spirits.lua", "mischiefplane/player.lua", "riftseekers/player.lua",
+    "rivervale/Shakey_Scarecrow.lua", "scarlet/player.lua", "sebilis/encounters/berserkerepic_1_5.lua",
+    "sirens/a_twitching_swordfish.lua", "steamfontmts/Godbin_Strumharp.lua", "steamfontmts/player.lua",
+    "torgiran/player.lua", "wallofslaughter/#druid_trap.lua", "wallofslaughter/#rng_trap.lua",
+    "wallofslaughter/Korshawn.lua", "wallofslaughter/Trelak.lua", "wallofslaughter/default.lua",
+    "wallofslaughter/player.lua", "westwastes/player.lua"
+)]
+F125_PERL = [Q + f for f in (
+    "crescent/Blacktalon_Teel-qa.pl", "crescent/Bloodreaver_Riza-farr.pl", "crescent/Clawstriker_Yusi-ru.pl",
+    "crescent/Commander_Menaulus.pl", "crescent/Firetongue_Ethantis.pl", "crescent/Kimem_Saydel.pl",
+    "crescent/Lavacaller_Aenda.pl", "crescent/Leafchaser_Leilu.pl", "crescent/Moonreader_Ewera.pl",
+    "crescent/Ragefury_Qenushi.pl", "crescent/Savageclaw_Uluanes.pl", "crescent/Scalesinger_Veshma.pl",
+    "crescent/Silverwing_Elushar.pl", "crescent/Spiritwatcher_Ahnkaul.pl", "crescent/Tenish.pl",
+    "draniksscar/Elder_Priest_of_Discord.pl"
+)]
+F125_VENDORS = [Q + f for f in (
+    "causeway/Vorkiev.lua", "causeway/Nerask.lua", "bloodfields/Barowsar.lua", "bloodfields/Lenarsk.lua",
+    "wallofslaughter/Trelak.lua", "wallofslaughter/Korshawn.lua", "draniksscar/Tibor.lua",
+    "draniksscar/Shorvock.lua", "draniksscar/#Karsor_the_Mad.lua"
+)]
+
 SOD_CONTROLLERS = [Q + p for p in (
     "bertoxtemple/478730.lua", "discord/478734.lua", "discord/478735.lua",
     "discord/478736.lua", "discordtower/478737.lua", "korascian/478739.lua",
@@ -709,6 +781,66 @@ FIXES = [
     ("F120", "Group charms read group slots 0-5 and skip empty slots", [
         absent([Q + "global/items/CHRMGroupHPVal.lua", Q + "global/items/CHRMBrotherhood.lua"], r"for i = 1,6,1 do"),
         required([Q + "global/items/CHRMGroupHPVal.lua", Q + "global/items/CHRMBrotherhood.lua"], r"member\.valid"),
+    ]),
+    ("F121", "Sol Teris encounters test NPCs with .valid and walk the NPC list", [
+        absent(SOLTERIS, r"\b(?:npc|ctrl|target|victim|chest|guardian|winner|aprosis|lochmaul|commodus|solusek|mayong|copy|t|astire|e\.other)\s*~=\s*nil\b"),
+        absent(SOLTERIS, r"\bctrl\s*==\s*nil\b|GetNPCByNPCTypeID\(id\)\s*~=\s*nil"),
+        absent(ALL_LUA, r"\bi?pairs\(\s*[\w.:()]*:Get(?:NPC|Client|Mob|Corpse|Bot)List\(\)"),
+        required(Q + "solteris/encounters/balreth.lua", r"for npc in eq\.get_entity_list\(\):GetNPCList\(\)\.entries do"),
+        required(Q + "solteris/encounters/balreth.lua", r"if lowest <= 20 and tier >= 0 then"),
+        required(Q + "solteris/encounters/mistresses.lua", r"GetNPCByNPCTypeID\(id\)\.valid"),
+    ]),
+    ("F122", "Never-loaded quest scripts carry the names the server looks up", [
+        check for old, new in F122_RENAMES for check in (missing(Q + old), exists(Q + new))
+    ] + [
+        missing(Q + "crescent/#Draton`ra,_Master_of_the_Void.pl"),
+        missing(Q + "crescent/#Osh`vir_the_Windspirit.pl"),
+        required(Q + "crescent/#Draton-ra,_Master_of_the_Void.pl", r"Breath of Draton`ra"),
+        required(Q + "crescent/#Osh-vir_the_Windspirit.pl", r"Breath of Osh`vir"),
+        required(Q + "jaggedpine/#Nerdala_Darkcloud.lua", r"QuestReward\(e\.self,0,0,0,0,18427,100\)"),
+    ]),
+    ("F123", "Fork SQL switches quest globals on for NPCs whose Perl scripts read them", [
+        exists(S + "utils/sql/fork/2026_12_16_perl_npc_qglobals.sql"),
+        required(S + "utils/sql/fork/2026_12_16_perl_npc_qglobals.sql", r"SET `qglobal` = 1"),
+    ]),
+    ("F124", "Halloween scripts spawn the live 1500200xxx ids; skinwalkers by id", [
+        absent([ALL_LUA] + ALL_PERL, r"\b600200\d\d\b"),
+        missing(Q + "gfaydark/a_revealed_skinwalker1.pl"),
+        missing(Q + "gfaydark/a_revealed_skinwalker2.pl"),
+        missing(Q + "gfaydark/a_revealed_skinwalker3.pl"),
+        exists(Q + "gfaydark/1500200076.pl"),
+        exists(Q + "gfaydark/1500200077.pl"),
+        exists(Q + "gfaydark/1500200078.pl"),
+    ]),
+    ("F125", "Class checks accept any of a multiclass character's classes", [
+        exists(Q + "lua_modules/multiclass.lua"),
+        absent(ALL_LUA, r'(?:e\.other|e\.self):Class\(\)\s*(?:==|~=)\s*"'),
+        absent(F125_LUA, r":GetClass\(\)\s*(?:==|~=)\s*(?:\d|Class\.|v\[1\]|playerclass)"),
+        absent(F125_PERL, r"\$class\s+(?:eq|ne)\s+[\"']"),
+        required(Q + "crescent/Tenish.pl", r"sub made_class[\s\S]*sub traded_piece"),
+        required(Q + "crescent/Kimem_Saydel.pl", r"sub made_class"),
+        required(F125_VENDORS, r'require\("multiclass"\)\.pick_name\(e\.other'),
+        required(Q + "corathus/#Bellfast.lua", r"Class\.NECROMANCER, Class\.WIZARD, Class\.MAGICIAN, Class\.ENCHANTER"),
+        required(Q + "lua_modules/rof2_dodh_demi_spirits.lua", r'require\("multiclass"\)\.pick_key'),
+    ]),
+    ("F126", "Grenrik the Addled takes the Jagged Ice Key", [
+        absent(Q + "frostcrypt/#Grenrik_the_Addled.pl", r"defined \$itemcount\{88195\}"),
+        required(Q + "frostcrypt/#Grenrik_the_Addled.pl", r"plugin::check_handin\(\\%itemcount, 88195 => 1\)"),
+    ]),
+    ("F127", "NPC scripts carry no task-complete handlers that can never run", [
+        absent([Q + "lopingplains/443156.lua", Q + "lopingplains/443157.lua", Q + "lopingplains/443167.lua",
+                Q + "rage/374001.lua", Q + "dragonscale/442097.lua"], r"function event_task_complete"),
+    ]),
+    ("F128", "Uqua Tqiv placeholders test the construct lookup with .valid", [
+        required([Q + "uqua/Tqiv_Araxt_the_Enraged.lua", Q + "uqua/Tqiv_Qukret_the_Furious.lua"], r"if is_name_spawned\.valid then"),
+    ]),
+    ("F129", "Skyshrine, Runnyeye and Great Divide point at items and NPCs that exist", [
+        absent(Q + "skyshrine/#Supreme_Laochsmith_Psorin.pl", r"summonfixeditem\(202610\)"),
+        absent(Q + "runnyeye/a_slime_mold.pl", r"spawn2\(11188\b"),
+        absent(Q + "greatdivide/Fergul_Frostsky.lua", r"spawn2\(118333\b"),
+    ]),
+    ("F130", "Acrylia's EQMac Burrower port is not loaded with that project's ids", [
+        absent([Q + "acrylia/*.lua", Q + "acrylia/*.pl"], r"load_encounter\(\s*[\"']burrower[\"']"),
     ]),
 ]
 

@@ -48,9 +48,11 @@ again. Run each once on every database, and again after re-importing
 | File | Fix | What it does |
 |------|-----|--------------|
 | `2026_12_16_mechanotus_mansion_door_id.sql` | F26 | Moves the Majestic Mansion door in Mechanotus from `doorid` 300 (truncated to 44, `OBJ_HANDLE_B`) to the unused id 120. Does nothing if the door already moved or if a local edit already uses 120. |
+| `2026_12_16_perl_npc_qglobals.sql` | F123 | Sets `npc_types.qglobal = 1` on the 33 NPCs whose Perl scripts read `%qglobals` (the file lists them with their scripts). Only switches the flag on. Restart the zones afterwards: NPC types are cached when a zone boots. |
 
 ```
 mariadb -u <user> -p <database> < Release-NMS-Server/utils/sql/fork/2026_12_16_mechanotus_mansion_door_id.sql
+mariadb -u <user> -p <database> < Release-NMS-Server/utils/sql/fork/2026_12_16_perl_npc_qglobals.sql
 ```
 
 ## Deploying
@@ -61,6 +63,11 @@ repository's quest folders on top of an existing server folder leaves those file
 in place, and a leftover ID script still wins over the named one. Deploy with a
 sync that removes files (`robocopy /MIR`, `rsync --delete`) or delete the retired
 files by hand.
+
+F122 and F124 rename scripts the server never loaded (for example
+`icefall/Gorbak.pl` is now `icefall/#Gorbak.pl` and `halas/Lebounde_ab_Dolmen.lua`
+is `halas/1120002000.lua`). A copy leaves the old names behind; they still never
+load, so they are harmless, but the same sync removes them.
 
 Seven server sources change: `zone/attack.cpp` (F17), `zone/client_packet.cpp`
 (F19), `zone/bot_commands/pickpocket.cpp` (F20, comments only), `zone/effects.cpp`
@@ -76,10 +83,10 @@ logic. They run the fork's own files against mocks:
 
 | Folder | Covers | Needs |
 |--------|--------|-------|
-| `lua/` | F13, F23, F26, F27/F100, F36, F39, F48, F57, F67, F98, F99, F111, F114-F117, F120 (`eqmock.lua` stands in for the quest API) | `luajit`, `lua5.1`, `lua5.4` or `lua` (or `--lua PATH`, or `FORK_FIXTURES_LUA`) |
-| `perl/` | F05, F15 (Morvain), F73, F112 (with F77/F82), F113 | `perl` |
+| `lua/` | F13, F23, F26, F27/F100, F36, F39, F48, F57, F67, F98, F99, F111, F114-F117, F120, F121, F125 (`eqmock.lua` stands in for the quest API) | `luajit`, `lua5.1`, `lua5.4` or `lua` (or `--lua PATH`, or `FORK_FIXTURES_LUA`) |
+| `perl/` | F05, F15 (Morvain), F73, F112 (with F77/F82), F113, F125 (Tenish, Kimem Saydel, the guild summons, the Elder Priest of Discord) | `perl` |
 | `cpp/` | F19 (`CheckAugmentSocket`), F38/F79/F70 (`NPC::CheckHandin`), F44 (`aa_preview.h`), compiled on their own from the server source | `g++` or `clang++` (C++20) |
-| `sql/` | F26 door SQL on the release rows | Python's `sqlite3` |
+| `sql/` | F26 door SQL and F123 quest-global SQL on the release rows | Python's `sqlite3` |
 
 ```
 python3 tools/fork_fixtures/run_fixtures.py
@@ -206,12 +213,22 @@ fixture passes, and all but the shroud one fail on `main` before these fixes.
 | F112 | `corathus/player.pl` | `elsif($task_id = 500153)` assigned instead of comparing, so every later task fell into the sandwich branch: the captain's tasks and Izzik's dailies never reached their own branches, which made F77 and F82 dead code. | `==`. |
 | F113 | `katta/a_vah_shir_courier.pl` | File-scope `my $x = $npc->GetX()` (and `$y`, `$z`, `$h`) ran when the script loaded, before `$npc` was exported, so the load died: the courier never signalled Roshawna Rhorer to raise the reanimated Vah Shir (Rakshasa Skulls). `quest::forcedooropen()` also had no door id. | The declarations are gone; the waypoint test uses the exported position; door 16 (KATDOOR302 beside waypoint 8). ProjectEQ's commented-out dialogue is left. |
 | F114 | `atiiki/418020.lua`, `418071.lua`, `zhisza/423936.lua`, `solteris/encounters/mistresses.lua` | `e.message:find("hail")` is case-sensitive, so the client's "Hail, <name>" never matched (also "ready", "repair", "help" typed with a capital, and the sisters' "prime N"). | `findi`; the prime match lowercases the message. |
-| F115 | `lopingplains/player.lua` (new), `lua_modules/sof_loping_aa.lua` (new), `lopingplains/443155.lua`, `443164.lua` | Vrald and Dwinn paid 2 and 3 AA for 302000 and 302009 from `event_task_complete` in NPC scripts; the server raises that event only on player scripts, so nobody was paid. | The zone player script pays on completion (both tasks end in Loping Plains); a character bucket pays each once, and the givers pay on hail anyone who finished earlier. The same dead pattern in the Bloodmoon mission givers only fed a bucket nothing reads, `rage/374001.lua` already pays on hail and `dragonscale/442097.lua` only printed a line, so those are left. |
+| F115 | `lopingplains/player.lua` (new), `lua_modules/sof_loping_aa.lua` (new), `lopingplains/443155.lua`, `443164.lua` | Vrald and Dwinn paid 2 and 3 AA for 302000 and 302009 from `event_task_complete` in NPC scripts; the server raises that event only on player scripts, so nobody was paid. | The zone player script pays on completion (both tasks end in Loping Plains); a character bucket pays each once, and the givers pay on hail anyone who finished earlier. The same dead handlers in the Bloodmoon mission givers, `rage/374001.lua` and `dragonscale/442097.lua` changed nothing and were removed in F127. |
 | F116 | `illsalinc/Guardian_of_the_Pit.lua` | `ipairs(cl.entries)`: `entries` is an iterator, not a table, so the call errored after the Captain spawned; he stood idle and the two legionnaires never spawned. | `for c in cl.entries do`. |
 | F117 | `freeportwest/Taxonomist_Darwin_Grisk.lua` | ProjectEQ's copy compared `Class()` (which returns "Bard") with lower-case names, so every class got the caster reward; it never set the `grisk` flag Assistant T'os checks, handed the Warded Chest to anyone and could not reach its "returned safely" line. | The corrected `freportw/` script. |
 | F118 | 33 hand-ins in 27 scripts (20 Lua, 13 Perl; list in the commit) | The hand-in check came first and a class, level, faction, flag, carried-item, spawn or currency test came after it, so a player who failed the later test lost the items (F100's pattern outside the Plane of War). | Every other condition runs before the hand-in check. Anson McBale also uses `HasClass(Class.ROGUE)`; the Purveyor of Glamour checks the Triune balance before taking the item. |
 | F119 | `txevu/#Vrex_Stonemaster_Veset.lua` | `MT.SayEcho0` does not exist, so `MessageClose` got nil and the death line never appeared. | `MT.SayEcho`. |
-| F120 | `global/items/CHRMGroupHPVal.lua`, `CHRMBrotherhood.lua` | Looped over group slots 1-6 with `if member` (a wrapper that is always true): slot 0 was skipped and an empty slot counted, so the HP charm gave every grouped owner the top 1.5 scale. Same in ProjectEQ. | Slots 0-5, `member.valid`; Brotherhood skips the owner (five matching members give 1.0). |
+| F120 | `global/items/CHRMGroupHPVal.lua`, `CHRMBrotherhood.lua` | Looped over group slots 1-6 with `if member` (a wrapper that is always true): slot 0 was skipped and an empty slot counted, so the HP charm gave every grouped owner the top 1.5 scale. Same in ProjectEQ. | Slots 0-5, `member.valid`; Brotherhood skips the owner (five matching members give 1.0); since F125 a member shares a class when any of their classes match. |
+| F121 | `solteris/encounters/` (`aprosis`, `astire`, `balreth`, `commodus`, `irissa`, `mistresses`, `two_gods`) | A lookup for a dead NPC returns an empty object, never nil, and its HP reads 0. Commodus counted all eight Aspects alive and reset on every pull, so he could never be killed; Balreth's first phase tick saw the missing golem types at 0%: with 6+ in the expedition he was healed and adds spawned every 3 seconds, otherwise he split at once and 4 golems spawned at the zone's 0,0,0. A sister killed out of order could win the Mistresses duel (both living sisters depopped, the event stuck); a dead Solusek made Mayong gain attack every 5 seconds. Commodus's magma and Irrissa's summoners looped `pairs()` over the NPC list object, which raises an error. | `.valid` on every lookup; live lists walk `GetNPCList().entries` (Balreth collects every golem, not one per type); Balreth honours `get_tier() = -1` (no controller) as its comment says. |
+| F122 | 28 scripts renamed (list in the checker's `F122_RENAMES`); `crescent/#Draton-ra,_Master_of_the_Void.pl`, `#Osh-vir_the_Windspirit.pl` | The server looks a script up by the NPC's name with `` ` `` turned into `-`, and keeps `#`, spaces and spelling exactly, so these scripts matched no NPC and their NPCs ran no script: ten Icefall Serpent's Spine givers, Wyl'ard and Zon'tak in the Steppes, Y'ssuria in Crescent, Halas's Artisan's Prize (Lebounde ab Dolmen), Akheva's merchant Shei (whose death spawns the true Shei), Nadox's Spiritseeker (shaman epic 1.5), the Plane of Air dust trigger, Vex Thal's warder depop and others. Crescent's Draton'ra and Osh'vir heritage scripts (Breath AA ranks 1-15) lost to ProjectEQ's eight-line stubs. | Renamed to the NPC's name, or to its id where the name has spaces, is shared, or the script is for one of several ids; the heritage scripts replace the stubs. Nerdala's reward pointed at item 184270, which does not exist; Pasta For All is 18427. |
+| F123 | `Release-NMS-Server/utils/sql/fork/2026_12_16_perl_npc_qglobals.sql` (new); comments in F05's and F73's scripts | The server exports `%qglobals` to a Perl NPC script only when `npc_types.qglobal` is 1. 48 Perl scripts read it for 33 NPCs that have the flag at 0, so every quest-global check in them read "not set": Wraithguard Thentil's reward could be claimed again and again, the Ikkinz altar adherents never saw their trial flags, and the mage and wizard epic givers, the LDoN recruiters, the Wayfarers, Coirnav and the Halloween skinwalkers misread theirs. | One-off SQL that switches the flag on (see "Database changes to run"); F05's and F73's legacy global fallbacks then work as written. |
+| F124 | `kithicor/#Void_Defense_Controller.pl`, `global/spells/122100.pl`, `gfaydark/Skinwalker.pl`, `gfaydark/1500200076.pl`-`078.pl` (were `a_revealed_skinwalker1-3.pl`) | The Nights of the Dead scripts spawned the old 600200xx ids, which no longer exist (the live ones are 1500200xxx and one lower), so the Void Legion waves (620017), the Grave Dig spawns (620013) and the Skinwalker look-alikes (620016) never appeared. The three look-alikes share one NPC name, so their scripts never loaded. | The live ids; the look-alikes' scripts are named by id. |
+| F125 | 79 scripts (lists in the checker's `F125_LUA` and `F125_PERL`), `lua_modules/multiclass.lua` (new) | Characters here can have up to three classes, but `$class`, `Client:Class()` and `GetClass()` report only the primary one, so givers, epic loot hooks, traps and hand-ins turned away a character whose qualifying class was the second or third. Under the release rules `Client:Class()` spells class 5 "Shadowknight", so every Lua compare with "Shadow Knight" failed (the Dranik SK epic 2.0 chest, Karsor's runes, the SK OoW armor). Corathus's research classes were 12-15 (Beastlord in, Necromancer out). | Yes/no checks use `HasClassID`, before any item is taken. One-piece-per-class rewards (Tenish, Kimem Saydel, the OoW armor vendors, the demi-plane spirits) take the primary class when listed, otherwise the first of the character's other classes, through `multiclass.lua`; Tenish and Kimem now keep the components when no class fits. Research classes are 11-14. Left on the primary class on purpose: picks where every class already gets one variant (Jurrock, Bolodakan, Kirostall, the three Veeshan rewards, Tavid's cocoons, Sandak, Stillmoon's mask chest), checks of an NPC's own class, and display text. |
+| F126 | `frostcrypt/#Grenrik_the_Addled.pl` | His hand-in counted the Jagged Ice Key but never took it, so it came back and one key restarted the maze fight again and again. | `plugin::check_handin` takes it. |
+| F127 | `lopingplains/443156.lua`, `443157.lua`, `443167.lua`, `rage/374001.lua`, `dragonscale/442097.lua` | `event_task_complete` handlers in NPC scripts, which never run (see F115): a mission count into a bucket nothing reads, a trophy payment the hail already makes, a flavor line. | Removed, with a note in each file. |
+| F128 | `uqua/Tqiv_Araxt_the_Enraged.lua`, `Tqiv_Qukret_the_Furious.lua` | `if is_name_spawned` tested an object that is never nil, so each placeholder swapped itself for its # named five seconds after spawning. The placeholders (292077, 292078) do not spawn in the release database, so this was latent. Same in ProjectEQ. | `.valid`. |
+| F129 | `skyshrine/#Supreme_Laochsmith_Psorin.pl`, `runnyeye/a_slime_mold.pl`, `greatdivide/Fergul_Frostsky.lua` | Item 202610 for the Legendary Frostreaver token, NPC 11188 for the slime mold's sporeling and NPC 118333 for Fergul's quest version do not exist. | 2002610 (the Legendary crown, as the sibling rewards show), 11164 (as `a_pile_of_mold.lua` uses), 118207 (#Fergul_Frostsky). |
+| F130 | `acrylia/encounters/burrower.lua` (guard only) | The EQMacEmu Burrower port is not loaded, which is just as well: its ids 154011-154017 are grimlings and skeletons in this database. | The checker fails if anything in `acrylia/` loads it; remap the ids first (see below), then retire this check. |
 
 `ANDROID_TRASC.md`'s sync line was also brought up to `bdf5c716` (documentation only).
 
@@ -249,10 +266,32 @@ fixture passes, and all but the shroud one fail on `main` before these fixes.
   `deity_blessings.pl`). A zone-in check would be cheaper; left for a design pass.
 - **Acrylia burrower cycle** (`acrylia/encounters/burrower.lua`) is never loaded:
   `acrylia/script_init.lua` loads the seven other encounters but not this one. It is
-  an EQMacEmu port whose NPC ids (154011-154017, 154097) come from that project's
-  database and may not match this one, and its `World:AdjustRespawnTimes` branch
-  reads a rule that no longer exists. Loading it is a design call; check the NPC ids
-  first.
+  an EQMacEmu port, and its stage ids 154011-154017 are grimlings and skeletons in
+  this database (F130 keeps it unloaded). Only four of its seven stages exist here:
+  #a_summoned_larva 154143, #a_summoned_pupa 154086, #a_summoned_burrower 154100 and
+  #an_evolved_burrower 154142, and only the hatchling (154097) and the evolved
+  burrower spawn on their own. Its `World:AdjustRespawnTimes` branch also reads a
+  rule that no longer exists. Wiring it up means redesigning the stages.
+- **Efreeti Death Visage (Atiiki).** Noble Sivrn's sphinx arc and the visage step
+  use tasks 620070-620075, none of which exists in the release database or any
+  migration (only achievement 500990100 names the puzzles), so the arc cannot start.
+  Upstream scaffolding; it works as written once those tasks exist.
+- **Balreth's split tree** (F121). Only Balreth runs the phase timer, so once he
+  splits into two gargantuan golems nothing splits them further, and the event ends
+  when the golems die. The full 1-2-4-8 tree needs a driver that outlives him.
+- **OoW armor vendors** (Vorkiev, Nerask, Barowsar, Lenarsk, Trelak, Korshawn, Tibor,
+  Shorvock) take a hand-in from a character with none of their classes and give
+  nothing back. Since F125 any of the character's classes counts; checking the
+  class before the hand-in is still to do.
+- **Missing ids with nothing to point at**: Korf Brokenhammer's quest version
+  (`greatdivide/Korf_Brokenhammer.lua`, 118356, and `#Korf_Brokenhammer.lua` has no
+  NPC row), the Erudin sentinels' water elementals (24308, 23081), Wolten Grafe's
+  reward 6537, the Nexus shade's Spire Stone of Maiden's Eye 145329 (nothing reads it
+  either) and ProjectEQ tasks 216 and 218. The other missing ids found are in `.pl`
+  files a `.lua` twin shadows.
+- **Retired Crescent scripts** ``Merchant_Wyn`las.pl`` and ``Councilmember_Vakk`dra.pl``
+  never loaded and stay that way: the reconstructed council chain (394186.lua,
+  merchant list 394135, tasks 3003677 and 3004203) replaced them.
 - **Plane of Nightmare hedge maze.** `ponightmare/Hedge_Trigger.pl` is empty, and
   `Thelin_Poxbourne.pl` lost ProjectEQ's path and `EVENT_SIGNAL` logic, so no script
   spawns Thelin (204016) or the construct (204064) that drops the final shard. Unless
