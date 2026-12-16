@@ -83,7 +83,7 @@ function Sister_Say(e)
 		return;
 	end
 
-	if e.message:find("hail") or e.message:find("help") then
+	if e.message:findi("hail") or e.message:findi("help") then
 		local remaining = remaining_primes();
 		local list = "-";
 		if #remaining > 0 then
@@ -94,7 +94,7 @@ function Sister_Say(e)
 		return;
 	end
 
-	local n = e.message:match("prime%s+(%d)");
+	local n = e.message:lower():match("prime%s+(%d)"); -- case-insensitive, like the checks above
 	if n ~= nil then
 		n = tonumber(n);
 		if summon_prime(n) then
