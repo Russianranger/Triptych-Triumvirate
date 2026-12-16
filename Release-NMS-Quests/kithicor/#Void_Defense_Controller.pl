@@ -4,6 +4,8 @@
 #   signal 2  = wave mob died
 #   signal 99 = The Legion Commander of the Void died
 # Waves spawn near the Rivervale trail at ~(1068, 1250).
+# Halloween ids are 1500200xxx: commander 080, legionnaire 081, bloodmage 082,
+# ravager 083 (the old 600200xx ids were one higher and no longer exist).
 sub EVENT_SPAWN {
 	$npc->SetEntityVariable("state", "0");
 	$npc->SetEntityVariable("kills", "0");
@@ -12,22 +14,22 @@ sub EVENT_SPAWN {
 sub spawn_wave1 {
 	quest::ze(15, "The mist thickens - the Void Legion marches on Rivervale!");
 	foreach my $s ([1040,1230],[1090,1235],[1045,1280],[1095,1275]) {
-		quest::spawn2(60020082, 0, 0, $s->[0], $s->[1], 97, 0);
+		quest::spawn2(1500200081, 0, 0, $s->[0], $s->[1], 97, 0);
 	}
 }
 
 sub spawn_wave2 {
 	quest::ze(15, "A second wave shoulders through the mist, bloodmages chanting behind it!");
-	foreach my $s ([1040,1230],[1090,1235]) { quest::spawn2(60020082, 0, 0, $s->[0], $s->[1], 97, 0); }
-	foreach my $s ([1055,1250],[1080,1250]) { quest::spawn2(60020083, 0, 0, $s->[0], $s->[1], 97, 0); }
-	quest::spawn2(60020084, 0, 0, 1068, 1260, 97, 0);
+	foreach my $s ([1040,1230],[1090,1235]) { quest::spawn2(1500200081, 0, 0, $s->[0], $s->[1], 97, 0); }
+	foreach my $s ([1055,1250],[1080,1250]) { quest::spawn2(1500200082, 0, 0, $s->[0], $s->[1], 97, 0); }
+	quest::spawn2(1500200083, 0, 0, 1068, 1260, 97, 0);
 }
 
 sub spawn_wave3 {
 	quest::ze(15, "The mist parts - The Legion Commander of the Void has come for the trail himself!");
-	quest::spawn2(60020081, 0, 0, 1068, 1270, 97, 0);
-	quest::spawn2(60020084, 0, 0, 1040, 1265, 97, 0);
-	quest::spawn2(60020084, 0, 0, 1095, 1265, 97, 0);
+	quest::spawn2(1500200080, 0, 0, 1068, 1270, 97, 0);
+	quest::spawn2(1500200083, 0, 0, 1040, 1265, 97, 0);
+	quest::spawn2(1500200083, 0, 0, 1095, 1265, 97, 0);
 }
 
 sub cleanup_wave {
