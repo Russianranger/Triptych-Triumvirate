@@ -58,8 +58,16 @@ mariadb -u <user> -p <database> < Release-NMS-Server/utils/sql/fork/2026_12_16_m
 Some fixes delete scripts: F05 `crescent/394227.pl`, F12 `dreadlands/player.pl`
 and the fifteen `acrylia/` files of F99 (which include F30's). Copying the
 repository's quest folders on top of an existing server folder leaves those files
-in place, and a leftover ID script still wins over the named one. Deploy with a sync that removes files
-(`robocopy /MIR`, `rsync --delete`) or delete the retired files by hand.
+in place, and a leftover ID script still wins over the named one. Deploy with a
+sync that removes files (`robocopy /MIR`, `rsync --delete`) or delete the retired
+files by hand.
+
+Seven server sources change: `zone/attack.cpp` (F17), `zone/client_packet.cpp`
+(F19), `zone/bot_commands/pickpocket.cpp` (F20, comments only), `zone/effects.cpp`
+(F18), `zone/lua_general.cpp` (F43), `zone/npc.cpp` (F38) and
+`common/shroud/aa_preview.h` (F44). Copying scripts does not deploy them; rebuild
+the zone server (`build_server.bat`, or `rebuild_server.bat` for an existing
+`Build` folder).
 
 ## Behavior fixtures
 
