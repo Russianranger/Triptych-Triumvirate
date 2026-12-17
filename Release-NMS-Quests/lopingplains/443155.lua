@@ -21,7 +21,27 @@ end
 -- The 2 ability points for 302000 are granted by lopingplains/player.lua:
 -- EVENT_TASK_COMPLETE never reaches an NPC script (FORK_FIXES.md F115).
 
+local LAST_WORDS = 36636 -- Wegar's Last Words, the task's final hand-in
+
+-- Fork fix (FORK_FIXES.md F115, second pass): the server credits a task
+-- hand-in before this event runs and marks the item it credited, but a quest
+-- NPC still has to keep that item itself, or ReturnHandinItems gives it back.
+-- Vrald keeps every item his task steps credited (the journal, the charm, the
+-- missing pages and the last words). The last hand-in is the task's final step
+-- once utils/sql/fork/2026_12_17_loping_vrald_task.sql (core migration 9334)
+-- fits 302000 in the loader's twenty steps. A character who finished the task
+-- under the old data, when looting the last words completed it, may still
+-- carry them: Vrald takes them then too, without a second reward.
 function event_trade(e)
 	local item_lib = require("items")
+	for i = 1, 4 do
+		local inst = e.trade["item" .. i]
+		if inst.valid and inst:GetTaskDeliveredCount() > 0 then
+			item_lib.check_turn_in(e.trade, {item1 = inst:GetID()})
+		end
+	end
+	if e.other:IsTaskCompleted(302000) and item_lib.check_turn_in(e.trade, {item1 = LAST_WORDS}) then
+		e.self:Say("Wegar's last words... Then my brother can rest at last. Thank you, " .. e.other:GetCleanName() .. ".")
+	end
 	item_lib.return_items(e.self, e.other, e.trade)
 end
