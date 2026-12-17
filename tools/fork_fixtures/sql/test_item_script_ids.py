@@ -58,11 +58,16 @@ def has_script(name):
 
 with open(SQL, encoding="utf-8") as fh:
     text = fh.read()
-chunks = text.split(";")
-update = next(c for c in chunks if "UPDATE `items`" in c)   # SQLite accepts the backticks
-select = next(c for c in chunks if "SELECT `id`, `Name`" in c)
+sys.path.insert(0, os.path.join(ROOT, "Release-NMS-Server", "utils", "scripts"))
+from generate_fork_data_fixes import split_fix   # noqa: E402  the server's own split
+update, select = split_fix(text)   # SQLite accepts the backticks
 
-check("the UPDATE lists exactly the seven items", sorted(int(x) for x in re.findall(r"\d+", update.split("IN (", 1)[1])) == IDS)
+pairs = {}
+for ids, sfid in re.findall(r"`id` IN \(([\d, ]+)\) AND `scriptfileid` = (\d+)", update):
+    pairs.update({int(i): int(sfid) for i in ids.split(",")})
+pairs.update({int(i): int(s) for i, s in re.findall(r"`id` = (\d+) AND `scriptfileid` = (\d+)", update)})
+check("the UPDATE names each of the seven items with its release script id (second pass)",
+      pairs == {i: s for i, _, s, _ in FIXED})
 check("the header lists every item it changes", all(re.search(r"--\s+%d\s" % i, text) for i in IDS))
 check("before: none of the seven finds a script under the name the server looks up",
       not any(has_script(script_name(s, c, i)) for i, _, s, c in FIXED))
@@ -83,5 +88,13 @@ db = fresh([(88283, "Bloodwolf Spirit Pouch", 23544, "CHRMSomething")])
 db.execute(update)
 check("an item that has been given a charm file since is skipped",
       db.execute("SELECT scriptfileid FROM items WHERE id = 88283").fetchone()[0] == 23544)
+local = [(i, n, 50001 if i == 87292 else s, c) for i, n, s, c in FIXED]
+db = fresh(local + CONTROL)
+db.execute(update)
+check("a script id set locally since (Mark of Vergalid on 50001) is kept",
+      db.execute("SELECT scriptfileid FROM items WHERE id = 87292").fetchone()[0] == 50001)
+check("while the other six are still corrected",
+      db.execute("SELECT COUNT(*) FROM items WHERE scriptfileid = 0 AND id IN (%s)" % ",".join(map(str, IDS))).fetchone()[0] == 6)
+check("and the check reports the kept mapping", [r[1:4] for r in db.execute(select).fetchall()] == [(87292, "Mark of Vergalid", 50001)])
 print("all passed" if not fails else f"{fails} FAILED")
 sys.exit(1 if fails else 0)
