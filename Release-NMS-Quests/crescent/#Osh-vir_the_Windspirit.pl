@@ -26,6 +26,14 @@ my @rank_proving = (
     ['blightfire wanderers', 16],
 );
 
+# Trophies for the last two ranks: item => [task, rank, level, name, message]
+my %TROPHY = (
+  64103 => [600264, 14, 70, "Skull of Velosk", "You have improved Breath of Osh`vir 14 at a cost of 0 ability points. You receive the ability Breath of Osh`vir (level 14)."],
+  64104 => [600265, 15, 75, "Head of Kellet", "You have improved Breath of Osh`vir 15 at a cost of 0 ability points. You receive the ability Breath of Osh`vir (level 15). Ride the storm home, my child."],
+);
+my %TROPHY_TASK  = map { $TROPHY{$_}[1] => $TROPHY{$_}[0] } keys %TROPHY;
+my %TROPHY_LEVEL = map { $TROPHY{$_}[1] => $TROPHY{$_}[2] } keys %TROPHY;
+
 sub EVENT_SAY {
   my $aa = $client->GetAA(20026);
   my $next = $aa + 1;
@@ -69,47 +77,82 @@ sub EVENT_SAY {
       quest::assigntask(600499 + $next);
     }
   }
-  if ($text=~/receive/i) {
+  if ($text=~/receive/i && $client->GetDrakkinHeritage() == 2) {
     my $aa = $client->GetAA(20026);
     my $next = $aa + 1;
-    if ($next <= 13 && quest::istaskcompleted(600499 + $next) && $aa == $next - 1) {
-      $client->GrantAlternateAdvancementAbility(592, $next, 1);
-      quest::ding();
-      quest::say("You have improved Breath of Osh`vir to rank $next at a cost of 0 ability points. The wind lifts your scales, my child. You have improved Breath of Osh`vir to rank $next. Ride the gale.");
+    # Ranks 1-13 come from the proving tasks. Ranks 14 and 15 come from the
+    # trophy tasks; when a trophy's delivery completed the task but the rank did
+    # not take, it is granted here (F122, second pass).
+    my $task = $next <= 13 ? 600499 + $next : $TROPHY_TASK{$next};
+    if ($task && quest::istaskcompleted($task) && $client->GetLevel() >= ($TROPHY_LEVEL{$next} || 5 * $next)) {
+      if (grant_rank($next)) {
+        quest::ding();
+        quest::say("You have improved Breath of Osh`vir to rank $next at a cost of 0 ability points. The wind lifts your scales, my child. You have improved Breath of Osh`vir to rank $next. Ride the gale.");
+      } else {
+        quest::say("The breath will not settle in you yet, my child. Ask me to [receive] it again later.");
+      }
     }
   }
-  if ($text=~/strengthen/i) {
+  if ($text=~/strengthen/i && $client->GetDrakkinHeritage() == 2) {
     my $aa = $client->GetAA(20026);
-    if ($aa >= 13) {
+    if ($aa == 13 && $client->GetLevel() >= 70) {
       quest::say("In the Vergalid Mines crawls one called Velosk, who builds walls of bone to shut out the wind. Topple his craft. Bring me his skull, and your breath will howl like the mountain storm.");
       quest::assigntask(600264); # Breath of Osh`vir XIV
     }
   }
-  if ($text=~/complete/i or $text=~/head/i) {
+  if (($text=~/complete/i or $text=~/head/i) && $client->GetDrakkinHeritage() == 2) {
     my $aa = $client->GetAA(20026);
-    if ($aa >= 14) {
+    if ($aa == 14 && $client->GetLevel() >= 75) {
       quest::say("Kellet, Royal Guard Captain of Valdeholm, has earned my displeasure. Bring me his head and no blue in the world will stand against yours.");
       quest::assigntask(600265); # Breath of Osh`vir XV
     }
   }
 }
 
+# Grants exactly the next rank and reports whether the character now holds it.
+sub grant_rank {
+  my $rank = shift;
+  return 0 unless $client->GetAA(20026) == $rank - 1;
+  $client->GrantAlternateAdvancementAbility(592, $rank, 1);
+  return $client->GetAA(20026) >= $rank ? 1 : 0;
+}
+
 sub EVENT_ITEM {
-  if (plugin::check_handin(\%itemcount, 64103 => 1)) { # Skull of Velosk
-    quest::say("You have improved Breath of Osh`vir 14 at a cost of 0 ability points. You receive the ability Breath of Osh`vir (level 14).");
-    if ($client->GetAA(20026) < 14) {
-      $client->GrantAlternateAdvancementAbility(592, 14, 1);
-      quest::ding();
-    }
-    return;
+  # F122, second pass: a trophy is taken only from a character of this blood, at
+  # its level, holding exactly the rank before it, whose task's delivery step
+  # credited it in this trade (the server credits it, and completes the task,
+  # before EVENT_ITEM). The rank is confirmed after the grant; if it did not
+  # take, the completed task lets [receive] grant it later. Anything else goes
+  # back.
+  my %delivered;
+  foreach my $inst ($item1_inst, $item2_inst, $item3_inst, $item4_inst) {
+    next unless $inst && $TROPHY{$inst->GetID()};
+    $delivered{$inst->GetID()} += $inst->GetTaskDeliveredCount();
   }
-  if (plugin::check_handin(\%itemcount, 64104 => 1)) { # Head of Kellet
-    quest::say("You have improved Breath of Osh`vir 15 at a cost of 0 ability points. You receive the ability Breath of Osh`vir (level 15). Ride the storm home, my child.");
-    if ($client->GetAA(20026) < 15) {
-      $client->GrantAlternateAdvancementAbility(592, 15, 1);
-      quest::ding();
+  foreach my $trophy (sort keys %TROPHY) {
+    next unless $itemcount{$trophy};
+    my ($task, $rank, $level, $what, $message) = @{$TROPHY{$trophy}};
+    my $aa = $client->GetAA(20026);
+    if ($client->GetDrakkinHeritage() != 2) {
+      quest::say("You are not of my blood, little one. Keep your $what.");
     }
-    return;
+    elsif ($aa >= $rank) {
+      quest::say("That breath is already yours, my child. Keep your $what.");
+    }
+    elsif ($aa != $rank - 1 || $client->GetLevel() < $level) {
+      quest::say("You are not yet ready for the $what, my child.");
+    }
+    elsif (!$delivered{$trophy}) {
+      quest::say("Ask me for this trial first, my child, then bring me the $what.");
+    }
+    elsif (plugin::check_handin(\%itemcount, $trophy => 1)) {
+      if (grant_rank($rank)) {
+        quest::ding();
+        quest::say($message);
+      } else {
+        quest::say("The breath will not settle in you yet, my child. Ask me to [receive] it when it will.");
+      }
+    }
   }
   plugin::return_items(\%itemcount);
 }
