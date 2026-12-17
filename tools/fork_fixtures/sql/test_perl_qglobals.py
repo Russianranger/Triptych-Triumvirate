@@ -44,7 +44,7 @@ with open(SQL, encoding="utf-8") as fh:
     text = fh.read()
 chunks = text.split(";")
 update = next(c for c in chunks if "UPDATE `npc_types`" in c)   # SQLite accepts the backticks
-select = next(c for c in chunks if "SELECT `id`, `name`" in c)
+select = next(c for c in chunks if "-- VERIFY (read-only):" in c)
 
 check("the UPDATE lists exactly the NPCs that need the flag",
       sorted(int(x) for x in re.findall(r"\d+", update.split("IN (", 1)[1])) == sorted(OFF))

@@ -142,15 +142,19 @@ def fresh(extra=()):
     return db
 
 
+sys.path.insert(0, os.path.join(ROOT, "Release-NMS-Server", "utils", "scripts"))
+from generate_fork_data_fixes import split_fix   # noqa: E402  the server's own split
+
 with open(SQL, encoding="utf-8") as fh:
-    chunks = fh.read().split(";")
-update = next(c for c in chunks if "UPDATE `doors`" in c)   # SQLite accepts the backticks
-select = next(c for c in chunks if "SELECT `id`, `doorid`" in c)
+    update, verify = split_fix(fh.read())   # SQLite accepts the backticks
 
 db = fresh()
+check("before: the check lists the unmoved door", len(db.execute(verify).fetchall()) == 1)
 db.execute(update)
 check("the mansion door (row 152422) moves from 300 to 120",
-      db.execute(select).fetchall() == [(152422, 120, 0, "OBJ_MANSION_DOOR")])
+      db.execute("SELECT id, doorid, version, name FROM doors WHERE name = 'OBJ_MANSION_DOOR'").fetchall()
+      == [(152422, 120, 0, "OBJ_MANSION_DOOR")])
+check("the check then lists nothing", db.execute(verify).fetchall() == [])
 check("its 8-bit id 120 is unique in versions 0 and 100",
       db.execute("SELECT COUNT(*) FROM doors WHERE version IN (0, 100) AND (doorid % 256) = 120").fetchone()[0] == 1)
 check("before the move, 300 truncated to 44, which OBJ_HANDLE_B already uses",
@@ -162,5 +166,6 @@ db = fresh([(999999, 120, 0, "LOCAL_EDIT")])
 db.execute(update)
 check("a local door already on 120 blocks the move",
       db.execute("SELECT doorid FROM doors WHERE id = 152422").fetchone()[0] == 300)
+check("and the check reports the door it left", [r[1:3] for r in db.execute(verify).fetchall()] == [(152422, 300)])
 print("all passed" if not fails else f"{fails} FAILED")
 sys.exit(1 if fails else 0)
