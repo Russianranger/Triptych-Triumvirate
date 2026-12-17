@@ -1,7 +1,8 @@
 # Librarian Hemfar - Crescent Reach
 # The Serpent's Spine :: Charm of Lore (artifact turn-ins) + library dialogue
-# Charm: Serpent Seeker's Charm of Lore (52354)
-# Artifacts: 58715-58750 (37 items from across the expansion)
+# Charm: Serpent Seeker's Charm of Lore (53505; the item upgrade roll can make it
+# the Enchanted 1053505 or Legendary 2053505)
+# Artifacts: 58715-58750 and 58767 (37 items from across the expansion)
 # NMS: keeps the full in-script charm/artifact system (the reconstruction's
 # plugin::achievement_lore_* calls reference a plugin its repo does not ship)
 # and adds the mesa savage-beast hint from the reconstructed 394227.pl.
@@ -13,11 +14,57 @@
 # buckets; an older charm_of_lore global is still honoured where quest globals
 # are switched on. Artifacts are only taken from an enrolled player, each
 # distinct artifact counts once, and anything not taken goes back through the
-# server's hand-in return. Task 3666 tracks its own deliveries in a fixed order,
-# so it is not used as the count.
+# server's hand-in return.
+#
+# Second pass (F05/F131, after review):
+# - The ledger (charm_of_lore_artifacts) is the count: the Cartographer title and
+#   the charm's power (global/items/CHRMSerpentSeeker.lua) both read it.
+# - The charm is a fixed summon, and any tier of it counts as having one, so
+#   asking for aid again does not hand out more charms.
+# - Task 3666 listed all 37 artifacts as steps in a fixed order, but the server
+#   loads 20 steps per task, so it finished at the 20th artifact and could not
+#   credit an artifact brought out of order. The fork migration (core 9334,
+#   utils/sql/fork/2026_12_17_charm_of_lore_task.sql) keeps the first 19
+#   artifacts as their own steps, all open at once, and makes step 19 one
+#   script-counted step for the last 18; it then sets the global bucket
+#   nms_fork:charm_of_lore_tasks to "grouped". lore_reconcile brings the task in
+#   line with the ledger, so earlier turn-ins count once the player talks to
+#   Hemfar again.
 
-my %LORE_ARTIFACT = map { $_ => 1 } (58715 .. 58750, 58767);
+my @LORE_IDS = (58715 .. 58750, 58767);           # ledger and task order
+my %LORE_ARTIFACT = map { $_ => 1 } @LORE_IDS;
 my $LORE_CHARM = 53505;
+my @LORE_CHARMS = (53505, 1053505, 2053505);      # base, Enchanted, Legendary
+my $LORE_TASK = 3666;
+my $LORE_GROUP_ACT = 19;                          # the last 18 artifacts, once grouped
+
+sub lore_has_charm {
+  my $have = 0;
+  $have += $client->CountItem($_) foreach @LORE_CHARMS;
+  return $have;
+}
+
+# Brings task 3666 in line with the ledger. Steps 0-18 are one artifact each in
+# both task shapes; step 19 is artifact 58734 alone until the task is grouped,
+# then the count of the last 18 artifacts.
+sub lore_reconcile {
+  my $seen = shift;
+  return unless quest::istaskactive($LORE_TASK);
+  my $grouped = quest::get_data("nms_fork:charm_of_lore_tasks") eq "grouped";
+  my $group = 0;
+  foreach my $i (0 .. $#LORE_IDS) {
+    next unless $seen->{$LORE_IDS[$i]};
+    if ($i >= $LORE_GROUP_ACT) {
+      $group++ if $grouped || $i == $LORE_GROUP_ACT;
+      next;
+    }
+    quest::updatetaskactivity($LORE_TASK, $i, 1) if quest::istaskactivityactive($LORE_TASK, $i);
+  }
+  my $done = quest::gettaskactivitydonecount($LORE_TASK, $LORE_GROUP_ACT);
+  if ($group > $done && quest::istaskactivityactive($LORE_TASK, $LORE_GROUP_ACT)) {
+    quest::updatetaskactivity($LORE_TASK, $LORE_GROUP_ACT, $group - $done);
+  }
+}
 
 sub lore_enrolled {
   return $client->GetBucket("charm_of_lore") ne "" || defined($qglobals{charm_of_lore});
@@ -54,16 +101,18 @@ sub EVENT_SAY {
     if (!lore_enrolled()) {
       quest::say("Take this charm, $name. As you bring me artifacts from across the Serpent's Spine, it will grow in power.");
       quest::emote("carefully presses a warm, humming charm into your hand.");
-      quest::summonitem($LORE_CHARM); # Serpent Seeker's Charm of Lore
+      quest::summonfixeditem($LORE_CHARM); # Serpent Seeker's Charm of Lore
       $client->SetBucket("charm_of_lore", 1);
     }
-    elsif (!$client->CountItem($LORE_CHARM)) {
+    elsif (!lore_has_charm()) {
       quest::say("Lost your charm, $name? Take another. The histories you have brought me are kept in my volumes, not in the charm.");
-      quest::summonitem($LORE_CHARM);
+      quest::summonfixeditem($LORE_CHARM);
     }
-    if (!quest::istaskactive(3666) && !quest::istaskcompleted(3666)) {
-      quest::assigntask(3666);
+    if (!quest::istaskactive($LORE_TASK) && !quest::istaskcompleted($LORE_TASK)) {
+      quest::assigntask($LORE_TASK);
     }
+    my %seen = lore_seen();
+    lore_reconcile(\%seen);
   }
   if ($text=~/lore/i) {
     quest::say("I've received artifacts from these lands and have information about them available. If you have an artifact that you would like information about, please give it to me. Otherwise, I can share from the library I've begun.");
@@ -124,6 +173,7 @@ sub EVENT_ITEM {
     }
     if ($added) {
       $client->SetBucket("charm_of_lore_artifacts", join(",", sort { $a <=> $b } keys %seen));
+      lore_reconcile(\%seen);
       my $count = lore_count(\%seen);
       if (int($count / 5) > int($before / 5)) {
         quest::say("Your Charm of Lore pulses warmly as the history it holds deepens.");
