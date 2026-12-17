@@ -6,15 +6,23 @@
 # - The portal stage stays server-wide, as before, but lives in a global data
 #   bucket. A stage left in the old portal_task global is still honoured where
 #   quest globals are switched on.
-# - Key progress is the portal task's own: each key is a Deliver step and the
-#   steps run in order. Only keys the task credits in a trade are taken; any
-#   other item goes back through the server's hand-in return, charges intact.
-# - The stage advances only when the task's last step ("Return to Archarcanist
-#   Kirstmycl") is active, which also needs the Shissar kill steps done.
+# - Key progress is the portal task's own: each key is a Deliver step. Only
+#   keys the task credits in a trade are taken; any other item (a key already
+#   delivered, another set's key) goes back through the server's hand-in
+#   return, charges intact.
+# - In the release task rows every key step needs only the opening step, so all
+#   keys unlock together and can be brought in any order, and the return step
+#   needs only the last key (or the Shissar kills). The stage therefore advances
+#   only when every key step is done, the Shissar kill goal is met where the
+#   task has one, and the return step is active (fork fix F73, second pass). A
+#   stage that an earlier version advanced too early is left as it is: the
+#   world is not reset, and the character finishes the task by bringing the
+#   rest of the keys.
 
 my %PORTAL_TASK  = (0 => 600221, 1 => 600222, 2 => 600223);
 my %PORTAL_FINAL = (0 => 10, 1 => 14, 2 => 11);
 my %PORTAL_KEYS  = (0 => 9, 1 => 12, 2 => 9); # Deliver steps 1..N are the keys
+my %PORTAL_KILLS = (1 => [13, 12], 2 => [10, 15]); # Shissar kill step and goal
 my %PORTAL_KEY_ID = map { $_ => 1 } (32865 .. 32887, 32889 .. 32894);
 my $PORTAL_STAGE = "kattacastrum_portal_stage";
 my $PORTAL_WAND  = 32895;
@@ -36,14 +44,41 @@ sub portal_open_message {
     }
 }
 
-# Completes the portal task whose last step the player has reached. Opens the
-# next set of portals when that task is the server's current stage. Returns 1
-# if a task was completed.
+sub keys_delivered {
+    my $set = shift;
+    my $done = 0;
+    foreach my $step (1 .. $PORTAL_KEYS{$set}) {
+        $done++ if quest::gettaskactivitydonecount($PORTAL_TASK{$set}, $step) >= 1;
+    }
+    return $done;
+}
+
+sub shissar_kills {
+    my $set = shift;
+    my $kill = $PORTAL_KILLS{$set} or return (0, 0);
+    return (quest::gettaskactivitydonecount($PORTAL_TASK{$set}, $kill->[0]), $kill->[1]);
+}
+
+# True when the character has really finished the portal task: every key step
+# done, the kill goal met (sets 1 and 2), and the return step active.
+sub portal_task_ready {
+    my $set = shift;
+    my $task = $PORTAL_TASK{$set};
+    return 0 unless quest::istaskactive($task);
+    return 0 if keys_delivered($set) < $PORTAL_KEYS{$set};
+    my ($kills, $goal) = shissar_kills($set);
+    return 0 if $kills < $goal;
+    return quest::istaskactivityactive($task, $PORTAL_FINAL{$set}) ? 1 : 0;
+}
+
+# Completes the portal task the player has finished. Opens the next set of
+# portals when that task is the server's current stage. Returns 1 if a task
+# was completed.
 sub finish_portal_task {
     my $stage = portal_stage();
     foreach my $set (0 .. 2) {
         my $task = $PORTAL_TASK{$set};
-        next unless quest::istaskactive($task) && quest::istaskactivityactive($task, $PORTAL_FINAL{$set});
+        next unless portal_task_ready($set);
         quest::updatetaskactivity($task, $PORTAL_FINAL{$set}, 1);
         if ($stage == $set) {
             quest::set_data($PORTAL_STAGE, $set + 1);
@@ -60,14 +95,12 @@ sub portal_progress_message {
     foreach my $set (0 .. 2) {
         my $task = $PORTAL_TASK{$set};
         next unless quest::istaskactive($task);
-        my $done = 0;
-        foreach my $step (1 .. $PORTAL_KEYS{$set}) {
-            $done++ if quest::gettaskactivitydonecount($task, $step) >= 1;
-        }
+        my $done = keys_delivered($set);
+        my ($kills, $goal) = shissar_kills($set);
         if ($done < $PORTAL_KEYS{$set}) {
-            quest::say("I count " . $done . " of " . $PORTAL_KEYS{$set} . " keys. Bring me the rest in the order your task lists them.");
-        } else {
-            quest::say("You have all the keys. Defeat the shissar guardians and return to me.");
+            quest::say("I count " . $done . " of " . $PORTAL_KEYS{$set} . " keys. Bring me the rest, in any order.");
+        } elsif ($kills < $goal) {
+            quest::say("You have all the keys. Defeat the shissar guardians (" . $kills . " of " . $goal . ") and return to me.");
         }
         return;
     }
@@ -138,7 +171,7 @@ sub EVENT_ITEM {
         if (%credited) {
             portal_progress_message();
         } elsif ($uncredited) {
-            quest::say("That is not the key your task calls for yet, traveler. Bring them in the order your task lists them.");
+            quest::say("Your task does not call for that key, traveler. You may already have brought it, or it opens another set of portals.");
         }
     }
     # Anything not taken is handed back by the server.
