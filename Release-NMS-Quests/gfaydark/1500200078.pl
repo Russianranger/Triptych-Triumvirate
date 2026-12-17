@@ -7,7 +7,8 @@ sub EVENT_DEATH {
 	if ($true == 3) {
 		quest::updatetaskactivity(620016, 1, 1);
 		quest::ze(15, "The true Skinwalker collapses, screaming, as its stolen skin sloughs away!");
-		quest::spawn2(1500200079, 0, 0, 4455, 1890, 5, 0);
+		# The database already places the Elder here: spawn one only if none is up.
+		quest::spawn2(1500200079, 0, 0, 4455, 1890, 5, 0) unless $entity_list->GetNPCByNPCTypeID(1500200079);
 	} else {
 		quest::ze(15, "The skinwalker was a fake - it bursts into mist!");
 		my $fakes = $qglobals{notd_uys_fakes} || 0;
