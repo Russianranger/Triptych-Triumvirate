@@ -35,6 +35,16 @@ function event_click_door(e)
 				.. "clunk the great door recognizes your key -- it is "
 				.. "yours forever.")
 			e.self:MovePC(437, MANSION_IN.x, MANSION_IN.y, MANSION_IN.z, MANSION_IN.h)
+		elseif tooth < 1 or tooth > 8 then
+			-- No slide yet (fork fix F26, second pass): the tooth index is 0,
+			-- which named no tooth and stopped the script with a Lua error.
+			e.self:Message(15, string.format(
+				"The great clockwork door hums as you press the key "
+				.. "against it. %d of the eight teeth appear properly "
+				.. "aligned. Right-click the key to slide its first tooth; "
+				.. "wait six seconds between slides to move on to the next "
+				.. "tooth, and press the key to the door again to check.",
+				aligned))
 		else
 			e.self:Message(15, string.format(
 				"The great clockwork door hums as you press the key "
