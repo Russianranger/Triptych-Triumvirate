@@ -99,6 +99,12 @@ def same_match(paths, pattern, note):
     return ("same_match", paths, (pattern, note))
 
 
+def in_sync(script, note):
+    """A generated file must match its sources: runs `script --check` (exit 0
+    when the output it would write is what is committed)."""
+    return ("in_sync", script, note)
+
+
 ALL_LUA = Q + "**/*.lua"
 ALL_PERL = [Q + "**/*.pl", P + "*.pl"]
 
@@ -223,6 +229,15 @@ FIXES = [
         exists(Q + "crescent/#Librarian_Hemfar.pl"),
         required(Q + "crescent/#Librarian_Hemfar.pl", r'GetBucket\("charm_of_lore"\)'),
         required(Q + "crescent/#Librarian_Hemfar.pl", r'GetBucket\("charm_of_lore_artifacts"\)'),
+        # second pass: no upgrade roll on the charm, any tier counts, task 3666 follows the ledger
+        required(Q + "crescent/#Librarian_Hemfar.pl", r"quest::summonfixeditem\(\$LORE_CHARM\)"),
+        absent(Q + "crescent/#Librarian_Hemfar.pl", r"quest::summonitem\("),
+        required(Q + "crescent/#Librarian_Hemfar.pl", r"@LORE_CHARMS = \(53505, 1053505, 2053505\)"),
+        required(Q + "crescent/#Librarian_Hemfar.pl", r"sub lore_reconcile"),
+        absent_raw(Q + "crescent/#Librarian_Hemfar.pl", r"\b52354\b"),
+        exists(Q + "global/items/CHRMSerpentSeeker.lua"),
+        required(Q + "global/items/CHRMSerpentSeeker.lua", r"e\.self:SetScale\(count / TOTAL\)"),
+        exists(S + "utils/sql/fork/2026_12_17_charm_of_lore_task.sql"),
     ]),
     ("F06", "SoD loremaster reclaim: GetFreeSpellBookSlot", [
         absent(ALL_PERL, r"->GetNextAvailableSpellBookSlot\("),
@@ -278,6 +293,9 @@ FIXES = [
         required(Q + "bazaar/Morvain_the_Diminisher.pl", r"->IsAugmented\(\)"),
         required(Q + "bazaar/Morvain_the_Diminisher.pl", r"quest::handin\(\{ \$item_id => 1 \}\)"),
         absent(Q + "bazaar/Morvain_the_Diminisher.pl", r"quest::handin\(\\%itemcount\)|LoadMysql"),
+        # second pass: getitemname never returns empty, so the base form is confirmed by its id
+        required(Q + "bazaar/Morvain_the_Diminisher.pl", r'\$base_id > 0 && quest::getitemstat\(\$base_id, "id"\) == \$base_id'),
+        absent(Q + "bazaar/Morvain_the_Diminisher.pl", r"unless \(\$base_name\)"),
     ]),
     ("F16", "Lua arcade modules parse again", [
         absent(Q + "lua_modules/arcade.lua", r"(?m)^\s*obj\[field\] = from,"),
@@ -329,11 +347,17 @@ FIXES = [
         absent(Q + "ponightmare/#Thelin_Poxbourne.lua", r'set_timer\("Ready Trigger"'),
         present(Q + "ponightmare/#Thelin_Poxbourne.lua", r'set_timer\("Reset Trigger"'),
     ]),
-    ("F26", "Majestic Mansion door / clicky items: e.self and e.owner; door id 120 (run the SQL)", [
+    ("F26", "Majestic Mansion door / clicky items: e.self and e.owner; door id 120 (fork SQL); the key's script_8838", [
         absent([Q + "mechanotus/player.lua", Q + "global/items/100085.lua", Q + "global/items/88283.lua",
                 Q + "global/items/9920004.lua"], r"\be\.other\b"),
         required(Q + "mechanotus/player.lua", r"local MANSION_DOOR = 120"),
         exists(S + "utils/sql/fork/2026_12_16_mechanotus_mansion_door_id.sql"),
+        # second pass: the Clockwork Key (scriptfileid 8838) loads script_8838, for item 36445 only;
+        # a first click with no tooth set explains the lock instead of erroring
+        missing(Q + "global/items/8838.lua"),
+        exists(Q + "global/items/script_8838.lua"),
+        required(Q + "global/items/script_8838.lua", r"e\.self:GetID\(\) ~= prog\.ITEM\.key_configurable"),
+        required(Q + "mechanotus/player.lua", r"tooth < 1 or tooth > 8"),
     ]),
     ("F27", "Soke of Storms: per-character challenge state, yields and resets; Edmuund finishes", [
         absent(Q + "potactics/Soke_of_Storms.lua", r"not e\.other or not e\.other:IsClient\(\)|local challengers\b"),
@@ -343,6 +367,12 @@ FIXES = [
         required(Q + "potactics/Soke_of_Storms.lua", r'if not P\.flagged\(c, "soke_challenge"\) and item_lib\.check_turn_in'),
         required(Q + "powar/Edmuund.lua", r'stage == 4 and P\.flagged\(c, "soke_done"\) and item_lib\.check_turn_in\(e\.trade, \{ item1 = SOKES_MISSIVE \}\)'),
         required(Q + "powar/Edmuund.lua", r'P\.set\(c, "edmuund_stage", "5"\)'),
+        # second pass: the Bold belongs to the challenger who called him and credits only that character
+        required(Q + "powar/Edmuund.lua", r'bold:SetEntityVariable\("challenger", mine\)'),
+        required(Q + "powar/Edmuund.lua", r"Another's test already walks this room"),
+        required(Q + "powar/Edmuund_the_Bold.lua", r"GetClientByCharID\(id\)"),
+        absent(Q + "powar/Edmuund_the_Bold.lua", r"local top = P\.top_client\(e\)\s*if top then"),
+        exists(S + "utils/sql/fork/2026_12_17_soke_icecore_spawns.sql"),
     ]),
     ("F28", "Generated TBS task givers: saylink words advance the dialog", [
         absent(TBS_GIVERS, r"for my \$i \(0 \.\. \$#hops\) \{\s*if \(\$text=~/\\Q\$hops\[\$i\]\[0\]\\E/i\)"),
@@ -550,6 +580,22 @@ FIXES = [
         required(Q + "poknowledge/Illis_Taberish.pl", r"check_handin\(\\%itemcount, 3001011 => 4\)"),
         absent(Q + "poknowledge/Illis_Taberish.pl", r"\$itemcount\{3001011\}\s*>=\s*4"),
         required([Q + "lavastorm/27097.lua", Q + "lavastorm/27098.lua", Q + "lavastorm/v1/Chieftain_Relae_Aderi.lua", Q + "lavastorm/v1/Commander_Zaerr_Ty-Dar.lua"], r"item_lib\.check_turn_in\(e\.trade, \{item1 = item_id\}\)"),
+        # second pass: Illis takes shards only once the kills are done; the kill step is fixed by fork SQL
+        required(Q + "poknowledge/Illis_Taberish.pl", r"quest::istaskactivityactive\(620015, 1\) && plugin::check_handin"),
+        exists(S + "utils/sql/fork/2026_12_17_illis_taberish_task.sql"),
+        # second pass, Out With the Old (620017): real signals, credit for the recorded participants
+        absent([Q + "kithicor/*.pl"], r"quest::signal\(1500200084"),
+        required([Q + "kithicor/a_void_legionnaire.pl", Q + "kithicor/a_void_bloodmage.pl", Q + "kithicor/a_void_ravager.pl"],
+                 r"quest::signalwith\(1500200084, 2\)"),
+        required(Q + "kithicor/The_Legion_Commander_of_the_Void.pl", r"quest::signalwith\(1500200084, 99\)"),
+        required(Q + "kithicor/A_Silly_Puppet.pl", r"sub defense_participants"),
+        required(Q + "kithicor/#Void_Defense_Controller.pl", r"sub reset_defense"),
+        required(Q + "kithicor/#Void_Defense_Controller.pl", r"\$entity_list->GetClientByCharID\(\$id\)"),
+        absent(Q + "kithicor/Cathil.pl", r"/hail/i\)\s*\{[^}]*updatetaskactivity"),
+        # second pass, Under Your Skin (620016): the Elder answers on step 2 and is not doubled
+        required(Q + "gfaydark/Elder_Ritualist_Longshadow.pl", r"quest::istaskactivityactive\(620016, 2\)"),
+        required([Q + "gfaydark/1500200076.pl", Q + "gfaydark/1500200077.pl", Q + "gfaydark/1500200078.pl"],
+                 r"unless \$entity_list->GetNPCByNPCTypeID\(1500200079\)"),
     ]),
     ("F71", "Wraithguard Heimgul takes the marks; flag per character", [
         absent(Q + "valdeholm/Wraithguard_Heimgul.pl", r"valdeholm_bypass_heimgul_\$userid"),
@@ -563,6 +609,9 @@ FIXES = [
         required(Q + "kattacastrum/Archarcanist_Kirstmycl.pl", r"->GetTaskDeliveredCount\(\) > 0"),
         required(Q + "kattacastrum/Archarcanist_Kirstmycl.pl", r"plugin::check_handin\(\\%itemcount, %credited\)"),
         absent(Q + "kattacastrum/Archarcanist_Kirstmycl.pl", r"summonitem\(\$itm"),
+        # second pass: the stage moves only when every key, both kill goals and the return step are done
+        required(Q + "kattacastrum/Archarcanist_Kirstmycl.pl", r"sub portal_task_ready"),
+        required(Q + "kattacastrum/Archarcanist_Kirstmycl.pl", r"%PORTAL_KILLS = \("),
     ]),
     ("F74", "Edmund Strangeways takes the items; counters per character", [
         absent(Q + "poknowledge/Edmund_Strangeways.pl", r"quest::(?:get|set)_data\('notd_"),
@@ -762,6 +811,9 @@ FIXES = [
         exists(Q + "lua_modules/sof_loping_aa.lua"),
         required(Q + "lopingplains/player.lua", r"loping_aa\.grant\(e\.self, e\.task_id\)"),
         absent([Q + "lopingplains/443155.lua", Q + "lopingplains/443164.lua"], r"function event_task_complete"),
+        # second pass: Vrald keeps what his task credits; the hand-in is the task's last loaded step (fork SQL)
+        required(Q + "lopingplains/443155.lua", r"inst:GetTaskDeliveredCount\(\) > 0"),
+        exists(S + "utils/sql/fork/2026_12_17_loping_vrald_task.sql"),
     ]),
     ("F116", "Lua lists are iterated with for x in list.entries", [
         absent(ALL_LUA, r"\bi?pairs\(\s*[\w.:()]*\.entries\s*\)"),
@@ -798,6 +850,12 @@ FIXES = [
         required(Q + "crescent/#Draton-ra,_Master_of_the_Void.pl", r"Breath of Draton`ra"),
         required(Q + "crescent/#Osh-vir_the_Windspirit.pl", r"Breath of Osh`vir"),
         required(Q + "jaggedpine/#Nerdala_Darkcloud.lua", r"QuestReward\(e\.self,0,0,0,0,18427,100\)"),
+        # second pass: the heritage givers check before taking a trophy and confirm the rank they grant
+        required([Q + "crescent/#Draton-ra,_Master_of_the_Void.pl", Q + "crescent/#Osh-vir_the_Windspirit.pl"], r"sub grant_rank"),
+        required([Q + "crescent/#Draton-ra,_Master_of_the_Void.pl", Q + "crescent/#Osh-vir_the_Windspirit.pl"], r"->GetTaskDeliveredCount\(\)"),
+        exists(Q + "vergalid/999403.lua"),
+        required(Q + "vergalid/999403.lua", r"AddItem\(64103, 1\)"),
+        exists(S + "utils/sql/fork/2026_12_17_drakkin_heritage_tasks.sql"),
     ]),
     ("F123", "Fork SQL switches quest globals on for NPCs whose Perl scripts read them", [
         exists(S + "utils/sql/fork/2026_12_16_perl_npc_qglobals.sql"),
@@ -853,6 +911,9 @@ FIXES = [
     ("F133", "Fork SQL lets seven items load the item-id scripts written for them", [
         exists(S + "utils/sql/fork/2026_12_16_item_script_ids.sql"),
         required(S + "utils/sql/fork/2026_12_16_item_script_ids.sql", r"SET `scriptfileid` = 0"),
+        # second pass: only the release (id, scriptfileid) pairs, so a local mapping is kept
+        required(S + "utils/sql/fork/2026_12_16_item_script_ids.sql", r"\(`id` = 87292 AND `scriptfileid` = 32767\)"),
+        absent_raw(S + "utils/sql/fork/2026_12_16_item_script_ids.sql", r"SET `scriptfileid` = 0\s*WHERE `scriptfileid` <> 0"),
     ] + [
         review_if_missing(Q + "global/items/%d.lua" % i,
                           "upstream removed global/items/%d.lua: drop item %d from F133's SQL" % (i, i))
@@ -876,6 +937,17 @@ FIXES = [
                r'set_global\("(?:drac|hsagra)_cooldown",\s*"1",\s*0\s*,'),
         required([Q + "necropolis/encounters/vesthon.lua", Q + "necropolis/#Hsagra-s_Shade.lua"],
                  r'set_global\("(?:drac|hsagra)_cooldown", "1", 3, "m20"\)'),
+    ]),
+    ("F137", "World applies and checks the fork SQL after the migrations on every update check", [
+        required(S + "common/database/database_update.cpp", r'#include "fork_data_fixes\.inc"'),
+        required(S + "common/database/database_update.cpp", r"static void ApplyForkDataFixes\(Database \*db\)"),
+        count(S + "common/database/database_update.cpp", r"\n\s*ApplyForkDataFixes\(m_database\);", 2),
+        exists(S + "utils/scripts/generate_fork_data_fixes.py"),
+        in_sync(S + "utils/scripts/generate_fork_data_fixes.py",
+                "common/database/fork_data_fixes.inc or utils/sql/fork_verify.sql does not match utils/sql/fork/; "
+                "run utils/scripts/generate_fork_data_fixes.py"),
+        review_if_present(S + "common/database/database_update_manifest*.cpp", r"fork_data_fixes|utils/sql/fork/",
+                          "a migration now names the fork SQL; check that it is not applied twice"),
     ]),
 ]
 
@@ -980,6 +1052,13 @@ def run_check(check):
         pattern, note = arg
         hits = [rel(f) for f in expand(target) if re.search(pattern, code_only(f) or "")]
         return ("review", note + " (" + ", ".join(hits) + ")") if hits else ("ok", "")
+    if kind == "in_sync":
+        f = expand(target)[0]
+        if not os.path.exists(f):
+            return ("gone", rel(f) + " was removed")
+        r = subprocess.run([sys.executable, f, "--check"], capture_output=True, text=True)
+        out = (r.stdout + r.stderr).strip().splitlines()
+        return ("ok", "") if r.returncode == 0 else ("regressed", arg + ": " + (out[-1] if out else "check failed"))
     if kind == "same_match":
         pattern, note = arg
         seen = {}

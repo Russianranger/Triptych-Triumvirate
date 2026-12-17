@@ -127,8 +127,10 @@ function Mob:HasItem(id) return self:CountItem(id) > 0 end
 function Mob:ReturnHandinItems(client) rec("ReturnHandinItems", self, client) end
 function Mob:CheckHandin(client, handin, required, items)
   rec("CheckHandin", self, client)
+  -- like NPC::CheckHandin, later calls in one trade draw on what earlier calls
+  -- left (M.trade_left), so an item cannot be taken twice
   for k, n in pairs(required) do
-    if (handin[k] or 0) < n then return false end
+    if math.min(handin[k] or 0, M.trade_left[k] or (handin[k] or 0)) < n then return false end
   end
   for k, n in pairs(required) do
     M.trade_left[k] = (M.trade_left[k] or 0) - n
@@ -198,6 +200,9 @@ local Item = {}
 Item.__index = Item
 function M.item(id) return setmetatable({ valid = id ~= nil and id ~= 0, id = id or 0 }, Item) end
 function Item:GetID() return self.id end
+-- the native deliver update marks what it credited (set .delivered in a test)
+function Item:GetTaskDeliveredCount() return self.delivered or 0 end
+function Item:SetScale(v) self.scale = v; rec("SetScale", self, v) end
 function M.trade(npc, client, ids)
   local t = { self = npc, other = client }
   M.trade_left = {}
@@ -228,6 +233,10 @@ function EL:GetClientList()
   return { entries = function() i = i + 1; return list[i] end }
 end
 function EL:GetSpawnByID(id) return M.mob({ spawn_id = id }) end
+function EL:GetClientByCharID(id)
+  for _, e in ipairs(M.entities) do if e.client and e.valid and e.char_id == id then return e end end
+  return INVALID
+end
 function EL:GetMobID(id) for _, e in ipairs(M.entities) do if e.id == id then return e end end return INVALID end
 
 -- eq.* -----------------------------------------------------------------------
