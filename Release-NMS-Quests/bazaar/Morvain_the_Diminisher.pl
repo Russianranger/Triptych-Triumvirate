@@ -88,8 +88,12 @@ sub EVENT_ITEM {
         return;
     }
 
-    my $base_name = quest::getitemname($base_id);
-    unless ($base_name) {
+    # Fork fix (FORK_FIXES.md F15, second pass): quest::getitemname never
+    # returns an empty name (a missing item comes back as "INVALID ITEM ID IN
+    # GETITEMNAME"), so it cannot tell that the base form is missing. The id
+    # stat of an item that does not exist is 0, so the base form must report
+    # its own id (2176017, for one, has no base item 176017).
+    unless ($base_id > 0 && quest::getitemstat($base_id, "id") == $base_id) {
         plugin::Whisper("I cannot find the original form of this item. I will not risk destroying it.");
         return;
     }

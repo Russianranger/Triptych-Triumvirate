@@ -12,7 +12,8 @@ sub ok { my ($name, $cond) = @_; print(($cond ? "ok   " : "FAIL ") . "$name\n");
 %ITEMS = (1001001 => {lore => 0, group => 0, stack => 0, name => 'Cloth Cap (Enchanted)'}, 1001 => {lore => 0, group => 0, stack => 0, name => 'Cloth Cap'},
           2005000 => {lore => 0, group => 0, stack => 0, name => 'Lore Ring (Legendary)'}, 5000 => {lore => 1, group => -1, stack => 0, name => 'Lore Ring'},
           1006000 => {lore => 0, group => 0, stack => 0, name => 'Grouped Amulet (Enchanted)'}, 6000 => {lore => 1, group => 77, stack => 0, name => 'Grouped Amulet'},
-          6001 => {lore => 1, group => 77, stack => 0, name => 'Other Group Member'}, 13755 => {lore => 0, group => 0, stack => 1, name => 'Wolf Skin'});
+          6001 => {lore => 1, group => 77, stack => 0, name => 'Other Group Member'}, 13755 => {lore => 0, group => 0, stack => 1, name => 'Wolf Skin'},
+          2176017 => {lore => 0, group => 0, stack => 0, name => 'Orphaned Legendary'});   # its base, 176017, does not exist
 package QuestItem; sub new { my ($c, %a) = @_; bless {%a}, $c } sub GetID { $_[0]{id} } sub IsStackable { $main::ITEMS{$_[0]{id}}{stack} }
 sub GetCharges { $_[0]{charges} // 1 } sub IsAugmented { $_[0]{aug} ? 1 : 0 } sub IsAttuned { $_[0]{att} ? 1 : 0 }
 package Client; sub new { bless {}, shift } sub GetItemAt { exists $main::INVSLOT{$_[1]} } sub GetItemIDAt { $main::INVSLOT{$_[1]} // 0 }
@@ -23,8 +24,10 @@ package quest;
 my %slot = ('possessions.begin' => 0, 'possessions.end' => 33, 'generalbags.begin' => 251, 'generalbags.end' => 350, 'bank.begin' => 2000, 'bank.end' => 2023,
             'bankbags.begin' => 2031, 'bankbags.end' => 2270, 'cursor' => 33, 'cursorbag.begin' => 351, 'cursorbag.end' => 360, 'augsocket.begin' => 0,
             'augsocket.end' => 5, 'sharedbank.begin' => 2500);
-sub getinventoryslotid { $slot{$_[0]} } sub getitemname { $main::ITEMS{$_[0]} ? $main::ITEMS{$_[0]}{name} : '' }
-sub getitemstat { my ($id, $s) = @_; my $i = $main::ITEMS{$id} || {}; return $s eq 'loreflag' ? ($i->{lore} || 0) : $s eq 'loregroup' ? ($i->{group} || 0) : 0 }
+# as zone/questmgr.cpp and zone/inventory.cpp answer for an item that does not exist
+sub getinventoryslotid { $slot{$_[0]} } sub getitemname { $main::ITEMS{$_[0]} ? $main::ITEMS{$_[0]}{name} : 'INVALID ITEM ID IN GETITEMNAME' }
+sub getitemstat { my ($id, $s) = @_; my $i = $main::ITEMS{$id} or return 0;
+  return $s eq 'id' ? $id : $s eq 'loreflag' ? ($i->{lore} || 0) : $s eq 'loregroup' ? ($i->{group} || 0) : 0 }
 sub handin { my $h = shift; push @main::HANDIN, join(',', map { "$_=$h->{$_}" } sort keys %$h); 1 }
 package plugin; sub Whisper { push @main::SAID, $_[0] } sub return_items {}
 package main;
@@ -56,5 +59,7 @@ $r = trade(I(id => 1001001, aug => 1));
 ok("an augmented item is refused so its augments are not lost", $r->{handin} eq '' && $r->{said} =~ /augments/);
 ok("an attuned item comes back attuned", trade(I(id => 1001001, att => 1))->{summoned} eq '1001(att=1)');
 ok("a stack of three is refused", trade(I(id => 13755, charges => 3))->{handin} eq '');
+$r = trade(I(id => 2176017));
+ok("an item whose base form does not exist is refused and kept", $r->{handin} eq '' && $r->{summoned} eq '' && $r->{said} =~ /cannot find the original form/);
 print $fails ? "$fails FAILED\n" : "all passed\n";
 exit($fails ? 1 : 0);
