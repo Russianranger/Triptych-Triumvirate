@@ -238,6 +238,9 @@ FIXES = [
         exists(Q + "global/items/CHRMSerpentSeeker.lua"),
         required(Q + "global/items/CHRMSerpentSeeker.lua", r"e\.self:SetScale\(count / TOTAL\)"),
         exists(S + "utils/sql/fork/2026_12_17_charm_of_lore_task.sql"),
+        # third pass: the release item ids are literals; MariaDB 11 refused the CAST (error 1267)
+        required(S + "utils/sql/fork/2026_12_17_charm_of_lore_task.sql", r"WHEN 18 THEN '58733' END;"),
+        absent(S + "utils/sql/fork/*.sql", r"(?i)\bCAST\s*\([^;]*?\bAS\s+CHAR\b"),
     ]),
     ("F06", "SoD loremaster reclaim: GetFreeSpellBookSlot", [
         absent(ALL_PERL, r"->GetNextAvailableSpellBookSlot\("),
