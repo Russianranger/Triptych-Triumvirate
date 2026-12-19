@@ -39,6 +39,7 @@ public:
 	void TransactionRollbackStrict();
 	void TransactionFailStrict();
 	bool TransactionStrictFailed() const;
+	bool TransactionStrictActive() const { return m_strict_transaction_active; }
 	std::string Escape(const std::string& s);
 	uint32 DoEscapeString(char *tobuf, const char *frombuf, uint32 fromlen);
 	void ping();
