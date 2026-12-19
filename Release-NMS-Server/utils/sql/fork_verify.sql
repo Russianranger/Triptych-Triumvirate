@@ -68,13 +68,34 @@ SELECT 'F05 flag missing or conflicting', NULL, NULL, NULL, NULL FROM DUAL
              AND account_id = 0 AND bot_id = 0 AND npc_id = 0 AND zone_id = 0 AND instance_id = 0 AND HEX(`value`) = HEX('grouped') AND expires = 0);
 
 -- 2026_12_17_drakkin_heritage_tasks.sql
--- VERIFY (read-only): trophy task steps still waiting on themselves or still
--- limited to the internal zone ids.
-SELECT 'F122 trophy task step not fixed' AS `check`, `taskid`, `activityid`, `req_activity_id`, `zones`
-  FROM `task_activities`
- WHERE `taskid` IN (600262, 600263, 600264, 600265)
-   AND ((`activityid` = 0 AND (`req_activity_id` = 0 OR `zones` IN ('425', '421')))
-        OR (`activityid` = 1 AND `zones` = '55'));
+-- VERIFY (read-only): include absent prerequisites, local edits and extra rows.
+SELECT 'F122 missing or conflicting trophy objective' AS `check`, e.tid AS taskid,
+       i.aid AS activityid, a.req_activity_id, a.zones, a.npc_match_list, a.item_id_list
+  FROM (
+        SELECT 600260 AS tid, '394075' AS giver, 'Velosk' AS mob, '64103' AS item, '425' AS src, '404' AS dst
+        UNION ALL SELECT 600261 AS tid, '394075' AS giver, 'Kellet' AS mob, '64104' AS item, '421' AS src, '401' AS dst
+        UNION ALL SELECT 600262 AS tid, '394080' AS giver, 'Velosk' AS mob, '64103' AS item, '425' AS src, '404' AS dst
+        UNION ALL SELECT 600263 AS tid, '394080' AS giver, 'Kellet' AS mob, '64104' AS item, '421' AS src, '401' AS dst
+        UNION ALL SELECT 600264 AS tid, '394201' AS giver, 'Velosk' AS mob, '64103' AS item, '425' AS src, '404' AS dst
+        UNION ALL SELECT 600265 AS tid, '394201' AS giver, 'Kellet' AS mob, '64104' AS item, '421' AS src, '401' AS dst
+        UNION ALL SELECT 600266 AS tid, '394118' AS giver, 'Velosk' AS mob, '64103' AS item, '425' AS src, '404' AS dst
+        UNION ALL SELECT 600267 AS tid, '394118' AS giver, 'Kellet' AS mob, '64104' AS item, '421' AS src, '401' AS dst
+        UNION ALL SELECT 600268 AS tid, '394261' AS giver, 'Velosk' AS mob, '64103' AS item, '425' AS src, '404' AS dst
+        UNION ALL SELECT 600269 AS tid, '394261' AS giver, 'Kellet' AS mob, '64104' AS item, '421' AS src, '401' AS dst
+        UNION ALL SELECT 600270 AS tid, '394258' AS giver, 'Velosk' AS mob, '64103' AS item, '425' AS src, '404' AS dst
+        UNION ALL SELECT 600271 AS tid, '394258' AS giver, 'Kellet' AS mob, '64104' AS item, '421' AS src, '401' AS dst
+  ) e
+ CROSS JOIN (SELECT 0 AS aid UNION ALL SELECT 1) i
+ LEFT JOIN task_activities a ON a.taskid = e.tid AND a.activityid = i.aid
+ WHERE COALESCE((i.aid = 0 AND a.req_activity_id = -1 AND a.zones = e.dst
+          AND a.goalmethod = 1 AND a.goalcount = 1 AND a.zone_version = 0 AND a.optional = 0
+          AND a.step = 1 AND a.activitytype = 3 AND a.npc_match_list = e.mob AND a.item_id_list = e.item)
+       OR (i.aid = 1 AND a.req_activity_id = 0 AND a.zones = '394'
+          AND a.goalmethod = 1 AND a.goalcount = 1 AND a.zone_version = 0 AND a.optional = 0
+          AND a.step = 2 AND a.activitytype = 1 AND a.npc_match_list = e.giver AND a.item_id_list = e.item), 0) = 0
+ UNION ALL
+SELECT 'F122 unexpected objective', taskid, activityid, req_activity_id, zones, npc_match_list, item_id_list
+  FROM task_activities WHERE taskid BETWEEN 600260 AND 600271 AND activityid NOT IN (0,1);
 
 -- 2026_12_17_illis_taberish_task.sql
 -- VERIFY (read-only): an absent activity cannot count any kills.

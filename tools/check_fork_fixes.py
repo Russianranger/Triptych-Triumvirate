@@ -853,9 +853,12 @@ FIXES = [
         required(Q + "crescent/#Draton-ra,_Master_of_the_Void.pl", r"Breath of Draton`ra"),
         required(Q + "crescent/#Osh-vir_the_Windspirit.pl", r"Breath of Osh`vir"),
         required(Q + "jaggedpine/#Nerdala_Darkcloud.lua", r"QuestReward\(e\.self,0,0,0,0,18427,100\)"),
-        # second pass: the heritage givers check before taking a trophy and confirm the rank they grant
-        required([Q + "crescent/#Draton-ra,_Master_of_the_Void.pl", Q + "crescent/#Osh-vir_the_Windspirit.pl"], r"sub grant_rank"),
-        required([Q + "crescent/#Draton-ra,_Master_of_the_Void.pl", Q + "crescent/#Osh-vir_the_Windspirit.pl"], r"->GetTaskDeliveredCount\(\)"),
+        required(P + "drakkin_breath.pl", r"sub drakkin_grant_rank"),
+        required(P + "drakkin_breath.pl", r"->GetTaskDeliveredCount\(\)"),
+        required([Q + "crescent/" + name for name in (
+            "#Atathus_the_Red_Lord.pl", "#Draton-ra,_Master_of_the_Void.pl", "#Osh-vir_the_Windspirit.pl",
+            "#Venesh_the_Greenblood.pl", "#Mysaphar,_Seeker_of_All.pl", "#Keikolin_the_Enlightened.pl"
+        )], r"plugin::drakkin_trade"),
         exists(Q + "vergalid/999403.lua"),
         required(Q + "vergalid/999403.lua", r"AddItem\(64103, 1\)"),
         exists(S + "utils/sql/fork/2026_12_17_drakkin_heritage_tasks.sql"),

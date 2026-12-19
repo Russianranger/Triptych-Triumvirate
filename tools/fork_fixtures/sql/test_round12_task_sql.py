@@ -2,7 +2,7 @@
 """Round 12 fork SQL (Release-NMS-Server/utils/sql/fork/) against the release
 rows it changes, loaded into SQLite, with each file's VERIFY check:
 
-  F122  2026_12_17_drakkin_heritage_tasks.sql  tasks 600262-600265
+  F122  2026_12_17_drakkin_heritage_tasks.sql  tasks 600260-600271
   F70   2026_12_17_illis_taberish_task.sql     task 620015 step 0
   F27   2026_12_17_soke_icecore_spawns.sql     spawn points for Soke and Icecore
 
@@ -62,38 +62,48 @@ def opens_first(rows):
 
 
 # F122: Drakkin trophy tasks ---------------------------------------------------
-RELEASE_DRAKKIN = [
-    (600262, 0, 0, 1, 3, 1, "Velosk", "64103", "425"), (600262, 1, 0, 2, 1, 1, "394080", "64103", "55"),
-    (600263, 0, 0, 1, 3, 1, "Kellet", "64104", "421"), (600263, 1, 0, 2, 1, 1, "394080", "64104", "55"),
-    (600264, 0, 0, 1, 3, 1, "Velosk", "64103", "425"), (600264, 1, 0, 2, 1, 1, "394201", "64103", "55"),
-    (600265, 0, 0, 1, 3, 1, "Kellet", "64104", "421"), (600265, 1, 0, 2, 1, 1, "394201", "64104", "55"),
-    (600261, 0, -1, 1, 3, 1, "x", "1", "425"),   # a neighbour that must not change
-]
+RELEASE_DRAKKIN = []
+for h, npc in enumerate((394075,394080,394201,394118,394261,394258)):
+    for k, (mob, item, src) in enumerate((("Velosk","64103","425"),("Kellet","64104","421"))):
+        task = 600260 + 2*h + k
+        RELEASE_DRAKKIN.extend([(task, 0, 0, 1, 3, 1, mob, item, src), (task, 1, 0, 2, 1, 1, str(npc), item, "55")])
+RELEASE_DRAKKIN.append((600259, 0, -1, 1, 3, 1, "x", "1", "425"))
+
+def trophies(rows):
+    db = tasks(rows)
+    for name, default in (("goalmethod",1), ("zone_version",0), ("optional",0)):
+        db.execute(f"ALTER TABLE task_activities ADD COLUMN {name} INTEGER DEFAULT {default}")
+    return db
+
 apply_sql, verify = parts("2026_12_17_drakkin_heritage_tasks.sql")
-db = tasks(RELEASE_DRAKKIN)
+db = trophies(RELEASE_DRAKKIN)
 check("F122 before: no trophy task can open its first step",
       not [t for t in opens_first(db.execute("SELECT taskid, activityid, req_activity_id, step FROM task_activities "
-                                             "WHERE taskid BETWEEN 600262 AND 600265").fetchall())])
-check("F122 before: the check lists all eight release steps", len(db.execute(verify).fetchall()) == 8)
+                                             "WHERE taskid BETWEEN 600260 AND 600271").fetchall())])
+check("F122 before: the check lists all 24 release steps", len(db.execute(verify).fetchall()) == 24)
 db.executescript(apply_sql)
-rows = db.execute("SELECT taskid, activityid, req_activity_id, step FROM task_activities WHERE taskid BETWEEN 600262 AND 600265").fetchall()
-check("F122 after: each task opens its loot step first", sorted(opens_first(rows)) == [(t, 0) for t in range(600262, 600266)])
+rows = db.execute("SELECT taskid, activityid, req_activity_id, step FROM task_activities WHERE taskid BETWEEN 600260 AND 600271").fetchall()
+check("F122 after: each task opens its loot step first", sorted(opens_first(rows)) == [(t, 0) for t in range(600260, 600272)])
 check("F122 after: the hand-in still waits on the loot step",
-      db.execute("SELECT COUNT(*) FROM task_activities WHERE activityid = 1 AND req_activity_id = 0 AND taskid BETWEEN 600262 AND 600265").fetchone()[0] == 4)
+      db.execute("SELECT COUNT(*) FROM task_activities WHERE activityid = 1 AND req_activity_id = 0 AND taskid BETWEEN 600260 AND 600271").fetchone()[0] == 12)
 check("F122 after: Velosk's skull in Vergalid (404), Kellet's head in Valdeholm (401), hand-ins in Crescent Reach (394)",
-      db.execute("SELECT taskid, activityid, zones FROM task_activities WHERE taskid BETWEEN 600262 AND 600265 ORDER BY 1, 2").fetchall()
-      == [(600262, 0, "404"), (600262, 1, "394"), (600263, 0, "401"), (600263, 1, "394"),
-          (600264, 0, "404"), (600264, 1, "394"), (600265, 0, "401"), (600265, 1, "394")])
+      db.execute("SELECT taskid, activityid, zones FROM task_activities WHERE taskid BETWEEN 600260 AND 600271 ORDER BY 1, 2").fetchall()
+      == [(t, a, "394" if a else ("401" if t%2 else "404")) for t in range(600260,600272) for a in (0,1)])
 check("F122 after: the check lists nothing", db.execute(verify).fetchall() == [])
 check("F122 after: the neighbouring task is unchanged",
-      db.execute("SELECT * FROM task_activities WHERE taskid = 600261").fetchall() == [RELEASE_DRAKKIN[-1]])
+      db.execute("SELECT * FROM task_activities WHERE taskid = 600259").fetchall() == [RELEASE_DRAKKIN[-1] + (1, 0, 0)])
 again = snapshot(db, "task_activities")
 db.executescript(apply_sql)
 check("F122: running it again changes nothing", snapshot(db, "task_activities") == again)
-local = tasks([(600262, 0, 0, 1, 3, 1, "Velosk", "64103", "999")] + RELEASE_DRAKKIN[1:])
+local = trophies([(600260, 0, 0, 1, 3, 1, "Velosk", "64103", "999")] + RELEASE_DRAKKIN[1:])
 local.executescript(apply_sql)
 check("F122: a zone set locally is kept", local.execute(
-    "SELECT zones FROM task_activities WHERE taskid = 600262 AND activityid = 0").fetchone()[0] == "999")
+    "SELECT zones FROM task_activities WHERE taskid = 600260 AND activityid = 0").fetchone()[0] == "999")
+
+check("F122: conflicting loot leaves its delivery untouched", local.execute(
+    "SELECT zones FROM task_activities WHERE taskid=600260 AND activityid=1").fetchone()[0] == "55")
+local.execute("DELETE FROM task_activities WHERE taskid=600271 AND activityid=1")
+check("F122: missing delivery reported", any(x[1:3] == (600271,1) for x in local.execute(verify)))
 
 # F70: Terror of Illis Taberish --------------------------------------------------
 RELEASE_ILLIS = [
