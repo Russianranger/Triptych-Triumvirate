@@ -248,6 +248,12 @@ MySQLRequestResult DBcore::TransactionCommitStrict()
 	}
 
 	auto result = QueryDatabase("COMMIT", 6, false);
+	if (!result.Success()) {
+		// Some statement errors leave a live transaction on the connection.
+		// Never allow a later START TRANSACTION to implicitly commit it.
+		TransactionRollbackStrict();
+		return result;
+	}
 	m_strict_transaction_active = false;
 	m_strict_transaction_failed = false;
 	return result;

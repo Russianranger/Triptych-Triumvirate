@@ -155,7 +155,7 @@ bool DataBucket::TrySetData(const DataBucketKey &k_)
 		Invalidate(k);
 		return false;
 	}
-	auto r = rows.empty() ? DataBucketsRepository::NewEntity() : rows.front();
+	auto r = rows.empty() ? DataBucketsRepository::NewEntity() : std::move(rows.front());
 	if (r.id && r.expires && r.expires < std::time(nullptr)) r.value.clear();
 	if (r.id) b = r;
 
@@ -251,7 +251,7 @@ bool DataBucket::TrySetData(const DataBucketKey &k_)
 		b.key_ = top_key; // Use the top-level key
 	}
 
-	return Persist(k, b);
+	return Persist(k, std::move(b));
 }
 
 std::string DataBucket::GetData(const std::string &bucket_key)
@@ -513,7 +513,7 @@ bool DataBucket::DeleteData(const DataBucketKey &k)
 
 	// Otherwise, update the existing JSON without the deleted key
 	r.value = json_value.dump();
-	return Persist(top_level_k, r);
+	return Persist(top_level_k, std::move(r));
 }
 
 std::string DataBucket::GetDataExpires(const DataBucketKey &k)

@@ -174,7 +174,8 @@ bool TaskManager::LoadTaskRewardSets()
 
 bool TaskManager::LoadTasks(int single_task)
 {
-	m_task_data.clear();
+	if (single_task) m_task_data.erase(single_task);
+	else m_task_data.clear();
 
 	std::string task_query_filter = fmt::format("id = {}", single_task);
 	if (single_task == 0) {
@@ -395,7 +396,18 @@ bool TaskManager::LoadTasks(int single_task)
 	for (int id : {300034, 300036}) {
 		if (single_task && single_task != id) continue;
 		auto task = GetTaskData(id);
-		if (!task || task->finale.empty()) continue; // local short definition
+		if (!task || task->activity_count != MAXACTIVITIESPERTASK) continue;
+		if (task->finale.empty()) {
+			// An interrupted release import ending exactly at the former
+			// client cutoff must not silently re-enable the early reward.
+			const auto &last = task->activity_information[TaskInformation::FinaleSlot];
+			if ((id == 300034 && last.item_ids == std::vector<uint32_t>{9920003}) ||
+				(id == 300036 && last.npc_match_list == "438150")) {
+				LogError("Skipping truncated task [{}]. Restore the missing finale activities.", id);
+				m_task_data.erase(id);
+			}
+			continue;
+		}
 		auto &slot = task->activity_information[TaskInformation::FinaleSlot];
 		auto &parts = task->finale;
 		parts.insert(parts.begin(), slot);
@@ -407,6 +419,11 @@ bool TaskManager::LoadTasks(int single_task)
 			valid = valid && part.step == static_cast<int>(MAXACTIVITIESPERTASK + i) &&
 				!part.optional && part.req_activity_id < 0 && part.goal_count == required;
 			total += required;
+		}
+		if (valid && id == 300036) {
+			// These two objective boundaries are also used by the gear and ring scripts.
+			valid = static_cast<int>(parts[8].activity_type) == 255 &&
+				parts[9].npc_match_list == "437167" && parts[10].npc_match_list == "436738";
 		}
 		if (!valid) {
 			LogError("Skipping task [{}] with an unsupported finale. Check the activity order and counts.", id);

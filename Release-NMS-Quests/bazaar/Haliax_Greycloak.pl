@@ -23,7 +23,7 @@ my %CLASS_NAMES    = (
 
 sub _finish_renunciation {
     my ($repair) = @_;
-    return 0 unless $client->RenounceTomeless($repair);
+    return 0 unless $client->can("RenounceTomeless") && $client->RenounceTomeless($repair);
     quest::removetitle(416);
     quest::removetitle(417);
     return 0 if quest::checktitle(416) || quest::checktitle(417) || !quest::checktitle(418);

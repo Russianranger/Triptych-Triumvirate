@@ -99,7 +99,7 @@ sub EVENT_SAY {
   if ($text=~/aid/i) {
     quest::say("Yes, indeed. I have been given a sight-gift from Lady Keikolin. In many artifacts I can see within them and through the eyes of those they belonged to. It allows me to create a history that will become part of this library. Should you find any artifacts in the surrounding lands, bring them to me and I shall reward you and be able to add to the [" . quest::saylink("volumes") . "] of our great library.");
     if (!lore_enrolled()) {
-      unless ($client->TrySetBucket("charm_of_lore", "1")) {
+      unless ($client->can("TrySetBucket") && $client->TrySetBucket("charm_of_lore", "1")) {
         quest::say("I could not record your enrolment. Please try again.");
         return;
       }
@@ -171,7 +171,7 @@ sub EVENT_ITEM {
       # Persist the receipt before the native hand-in can take the item.
       # On a relog, [aid] can reconcile an interrupted task update.
       my $receipt = join(",", sort { $a <=> $b } (keys %seen, $artifact));
-      unless ($client->TrySetBucket("charm_of_lore_artifacts", $receipt)) {
+      unless ($client->can("TrySetBucket") && $client->TrySetBucket("charm_of_lore_artifacts", $receipt)) {
         quest::say("I cannot record that artifact. Keep it and try again later.");
         last;
       }
