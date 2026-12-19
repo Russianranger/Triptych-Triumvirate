@@ -131,6 +131,7 @@ def main():
             dbcore = os.path.join(SERVER, "common", "dbcore.cpp")
             strict = [
                 extract(dbcore, r"MySQLRequestResult DBcore::QueryDatabase\(const char \*query, uint32 querylen, bool retryOnFailureOnce\)"),
+                extract(dbcore, r"bool DBcore::Open\(uint32 \*errnum, char \*errbuf\)"),
                 extract(dbcore, r"MySQLRequestResult DBcore::TransactionBeginStrict\(\)"),
                 extract(dbcore, r"MySQLRequestResult DBcore::TransactionCommitStrict\(\)"),
                 extract(dbcore, r"void DBcore::TransactionRollbackStrict\(\)"),

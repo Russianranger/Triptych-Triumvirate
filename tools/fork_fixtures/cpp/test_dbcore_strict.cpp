@@ -4,7 +4,7 @@
 // runs a strict transaction on content_db, so that path must reach the server,
 // while an owned connection that dropped must still never reopen mid-transaction.
 //
-// DBcore::QueryDatabase, the strict transaction functions and SetMySQL come from
+// DBcore::Open, QueryDatabase, the strict transaction functions and SetMySQL come from
 // the server source (common/dbcore.cpp, common/dbcore.h); the client library is a
 // fake server that records what it receives.
 #include <cstdint>
@@ -23,19 +23,36 @@ constexpr unsigned CR_SERVER_GONE_ERROR = 2006, CR_SERVER_LOST = 2013;
 constexpr int MYSQL_ERRMSG_SIZE = 512;
 
 struct FakeServer {
-	bool down = false;
+	unsigned error = 0;
+	int closes = 0, inits = 0, connects = 0;
+	std::vector<std::string> attempted;
 	std::vector<std::string> seen;
 } server;
 MYSQL_RES one_row{1};
 
+constexpr unsigned CLIENT_FOUND_ROWS = 2, CLIENT_COMPRESS = 32, CLIENT_SSL = 2048;
+void mysql_close(MYSQL *) { ++server.closes; }
+MYSQL *mysql_init(MYSQL *handle) { ++server.inits; return handle; }
+MYSQL *mysql_real_connect(MYSQL *handle, const char *, const char *, const char *, const char *,
+                          unsigned, const char *, unsigned long)
+{
+	++server.connects;
+	return handle;
+}
+bool untouched()
+{
+	return server.closes == 0 && server.inits == 0 && server.connects == 0;
+}
+
 int mysql_real_query(MYSQL *, const char *query, unsigned long length)
 {
-	if (server.down) return 1;
+	server.attempted.emplace_back(query, length);
+	if (server.error) return 1;
 	server.seen.emplace_back(query, length);
 	return 0;
 }
-unsigned mysql_errno(MYSQL *) { return server.down ? CR_SERVER_LOST : 0; }
-const char *mysql_error(MYSQL *) { return server.down ? "Lost connection to server during query" : ""; }
+unsigned mysql_errno(MYSQL *) { return server.error; }
+const char *mysql_error(MYSQL *) { return server.error ? "Injected database error" : ""; }
 MYSQL_RES *mysql_store_result(MYSQL *) { return &one_row; }
 uint64_t mysql_num_rows(MYSQL_RES *res) { return res ? res->rows : 0; }
 uint64_t mysql_affected_rows(MYSQL *) { return 0; }
@@ -89,17 +106,12 @@ public:
 	Mutex *m_mutex = nullptr;
 	bool m_strict_transaction_active = false;
 	bool m_strict_transaction_failed = false;
-	int reconnects = 0;
-
-	// An owned connection reconnects; a borrowed one stores no host and cannot.
-	bool Open()
-	{
-		if (pStatus == Connected) return true;
-		if (!mysqlOwner) return false;
-		++reconnects;
-		pStatus = Connected;
-		return true;
-	}
+	const char *pHost = nullptr, *pUser = nullptr, *pPassword = nullptr, *pDatabase = nullptr;
+	bool pCompress = false, pSSL = false;
+	uint32 pPort = 0;
+	eStatus GetStatus() { return pStatus; }
+	void SetOriginHost(const std::string &) {}
+	bool Open(uint32 *errnum = nullptr, char *errbuf = nullptr);
 
 #include "dbcore_setmysql.inc"
 
@@ -136,7 +148,7 @@ int main()
 		check("the item count query in it reaches the server (shared_memory items snapshot)",
 			items.Success() && server.seen.size() == 2 && server.seen[1] == "SELECT COUNT(*), MAX(id) FROM items");
 		check("and returns its row", items.RowCount() == 1);
-		check("the snapshot commits", content_db.TransactionCommitStrict().Success() && server.seen.back() == "COMMIT");
+		check("the snapshot commits", content_db.TransactionCommitStrict().Success() && server.seen.back() == "COMMIT" && untouched());
 	}
 
 	{
@@ -148,10 +160,47 @@ int main()
 		database.pStatus = Error; // the connection dropped
 		auto write = database.QueryDatabase("UPDATE task_activities SET step = 1");
 		check("a dropped owned connection is not reopened inside the transaction",
-			!write.Success() && database.reconnects == 0 && server.seen.size() == 1);
+			!write.Success() && untouched() && server.seen.size() == 1);
 		check("the transaction is marked failed", database.TransactionStrictFailed());
 		database.TransactionRollbackStrict();
-		check("its rollback does not reconnect either", database.reconnects == 0);
+		check("its rollback does not reconnect either", untouched());
+	}
+
+	// Use the real Open(). A missing host only prevents a connect, it does
+	// not prove that the owner still has a valid handle after cleanup.
+	for (const auto error : {CR_SERVER_LOST, CR_SERVER_GONE_ERROR}) {
+		for (bool at_commit : {false, true}) {
+			std::cout << "disconnect " << error << (at_commit ? " at commit" : " at count") << "\n";
+			DBcore database;
+			database.mysql = &handle;
+			database.pStatus = Connected;
+			DBcore content_db;
+			content_db.SetMySQL(database);
+			server = {};
+			check("borrowed snapshot starts", content_db.TransactionBeginStrict().Success());
+			server.error = error;
+			if (at_commit) {
+				check("commit reports the disconnect", !content_db.TransactionCommitStrict().Success());
+			} else {
+				auto items = content_db.QueryDatabase("SELECT COUNT(*), MAX(id) FROM items");
+				check("failed item query reports its error",
+					!items.Success() && content_db.TransactionStrictFailed() && !items.ErrorMessage().empty());
+				server.error = 0;
+				check("later statements stay suppressed", !content_db.QueryDatabase("SELECT 1").Success());
+				content_db.TransactionRollbackStrict();
+			}
+			check("cleanup never closes, reinitializes or reconnects the owner's handle", untouched());
+			check("no retry or rollback on the lost session",
+				server.attempted.size() == 2 && server.seen.size() == 1);
+			check("cleanup clears transaction state",
+				!content_db.m_strict_transaction_active && !content_db.m_strict_transaction_failed);
+			check("even a direct Open cannot reset a borrowed handle", !content_db.Open() && untouched());
+			// An owner can restore the session between snapshots.
+			server.error = 0;
+			check("a new snapshot can use the restored session",
+				content_db.TransactionBeginStrict().Success() && content_db.QueryDatabase("SELECT 1").Success()
+				&& content_db.TransactionCommitStrict().Success() && untouched());
+		}
 	}
 
 	{
@@ -162,14 +211,27 @@ int main()
 		content_db.SetMySQL(database);
 		server = {};
 		content_db.TransactionBeginStrict();
-		server.down = true;
-		auto items = content_db.QueryDatabase("SELECT COUNT(*), MAX(id) FROM items");
-		check("a server lost during a borrowed transaction fails the query",
-			!items.Success() && content_db.TransactionStrictFailed() && !items.ErrorMessage().empty());
-		server.down = false;
-		auto next = content_db.QueryDatabase("SELECT 1");
-		check("later statements of that transaction are not sent", !next.Success() && server.seen.size() == 1);
-		content_db.TransactionRollbackStrict();
+		server.error = 1064; // SQL error on a still-live session
+		check("SQL error marks the transaction failed",
+			!content_db.QueryDatabase("SELECT bad").Success() && content_db.TransactionStrictFailed());
+		server.error = 0;
+		check("failed transaction cannot commit", !content_db.TransactionCommitStrict().Success());
+		check("live session gets exactly one rollback",
+			server.seen == std::vector<std::string>{"START TRANSACTION", "ROLLBACK"} && untouched());
+		check("a fresh snapshot succeeds after rollback",
+			content_db.TransactionBeginStrict().Success() && content_db.TransactionCommitStrict().Success());
+	}
+
+	{
+		DBcore database;
+		database.mysql = &handle;
+		database.pStatus = Connected;
+		DBcore proxy;
+		proxy.SetMySQL(database);
+		server = {};
+		server.error = CR_SERVER_GONE_ERROR;
+		check("a borrower cannot reopen or retry ordinary queries on a lost connection",
+			!proxy.QueryDatabase("SELECT 1").Success() && server.attempted.size() == 1 && untouched());
 	}
 
 	std::cout << (fails ? std::to_string(fails) + " FAILED" : std::string("all passed")) << "\n";

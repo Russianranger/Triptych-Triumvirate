@@ -99,15 +99,17 @@ MySQLRequestResult DBcore::QueryDatabase(const char *query, uint32 querylen, boo
 		return {};
 	}
 
-	// Reconnect if we are not connected before hand.
+	// SetMySQL borrowers normally report Closed even on a live session.
+	// Error, however, means the session was lost. Rollback temporarily clears
+	// the failed flag and must not send SQL or reset a handle in that state.
 	if (pStatus != Connected) {
-		// Only an owned connection can reopen itself. A borrowed one (SetMySQL,
-		// e.g. content_db with a blank content_database) keeps pStatus Closed.
-		if (m_strict_transaction_active && mysqlOwner) {
+		if (m_strict_transaction_active && (mysqlOwner || pStatus == Error)) {
 			m_strict_transaction_failed = true;
 			return {};
 		}
-		Open();
+		if (mysqlOwner) {
+			Open();
+		}
 	}
 
 	// request query. != 0 indicates some kind of error.
@@ -125,7 +127,7 @@ MySQLRequestResult DBcore::QueryDatabase(const char *query, uint32 querylen, boo
 		// error appears to be a disconnect error, may need to try again.
 		if (errorNumber == CR_SERVER_LOST || errorNumber == CR_SERVER_GONE_ERROR) {
 
-			if (retryOnFailureOnce) {
+			if (retryOnFailureOnce && mysqlOwner) {
 				LogInfo("Database Error: Lost connection, attempting to recover");
 				MySQLRequestResult requestResult = QueryDatabase(query, querylen, false);
 
@@ -156,6 +158,12 @@ MySQLRequestResult DBcore::QueryDatabase(const char *query, uint32 querylen, boo
 		}
 
 		return MySQLRequestResult(nullptr, 0, 0, 0, 0, mysql_errno(mysql), errorBuffer);
+	}
+
+	// After the owner restores service, a successful new request (including
+	// START TRANSACTION) proves the borrowed session is usable again.
+	if (!mysqlOwner && pStatus == Error) {
+		pStatus = Closed;
 	}
 
 	// successful query. get results.
@@ -327,6 +335,11 @@ bool DBcore::Open(uint32 *errnum, char *errbuf)
 		errbuf[0] = 0;
 	}
 	LockMutex lock(m_mutex);
+	// This guard also covers callers other than QueryDatabase. Checking
+	// pHost below is too late to protect a borrowed connection from close.
+	if (!mysqlOwner) {
+		return false;
+	}
 	if (GetStatus() == Connected) {
 		return true;
 	}
