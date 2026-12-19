@@ -26,6 +26,7 @@
 #include "ipc_mutex_test.h"
 #include "fixed_memory_test.h"
 #include "fixed_memory_variable_test.h"
+#include "achievements_test.h"
 #include "atobool_test.h"
 #include "hextoi_32_64_test.h"
 #include "string_util_test.h"
@@ -57,11 +58,10 @@ int main()
 		tests.add(new DataVerificationTest());
 		tests.add(new SkillsUtilsTest());
 		tests.add(new TaskStateTest());
-		tests.run(*output, true);
+		return tests.run(*output, true) ? 0 : 1;
 	}
 	catch (std::exception &ex) {
 		LogError("Test Failure [{}]", ex.what());
 		return -1;
 	}
-	return 0;
 }
