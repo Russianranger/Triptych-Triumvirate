@@ -35,7 +35,7 @@
 
 DBcore::DBcore()
 {
-	mysql      = mysql_init(nullptr);
+	mysql      = mysql_init(&m_mysql_storage);
 	mysqlOwner = true;
 	pHost      = nullptr;
 	pUser      = nullptr;
@@ -345,7 +345,7 @@ bool DBcore::Open(uint32 *errnum, char *errbuf)
 	}
 	if (GetStatus() == Error) {
 		mysql_close(mysql);
-		mysql_init(mysql);        // Initialize structure again
+		mysql_init(&m_mysql_storage);
 	}
 	if (!pHost) {
 		return false;

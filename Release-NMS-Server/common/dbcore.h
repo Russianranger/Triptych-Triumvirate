@@ -51,8 +51,17 @@ public:
 
 	void SetMySQL(const DBcore &o)
 	{
+		if (mysql == o.mysql) {
+			return;
+		}
+		// Release the unused handle initialized by our constructor. A
+		// previously borrowed handle still belongs to its original owner.
+		if (mysqlOwner && mysql) {
+			mysql_close(mysql);
+		}
 		mysql      = o.mysql;
 		mysqlOwner = false;
+		pStatus    = Closed;
 	}
 	void SetMutex(Mutex *mutex);
 
@@ -77,6 +86,9 @@ protected:
 private:
 	bool Open(uint32 *errnum = nullptr, char *errbuf = nullptr);
 
+	// Borrowers keep the same address when the owner closes and reopens
+	// the session. mysql_close frees storage allocated by mysql_init(nullptr).
+	MYSQL   m_mysql_storage{};
 	MYSQL*  mysql;
 	bool    mysqlOwner;
 	Mutex   *m_mutex;

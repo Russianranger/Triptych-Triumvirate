@@ -4,7 +4,7 @@
 // runs a strict transaction on content_db, so that path must reach the server,
 // while an owned connection that dropped must still never reopen mid-transaction.
 //
-// DBcore::Open, QueryDatabase, the strict transaction functions and SetMySQL come from
+// The constructor, Open, QueryDatabase, the strict transaction functions and SetMySQL come from
 // the server source (common/dbcore.cpp, common/dbcore.h); the client library is a
 // fake server that records what it receives.
 #include <cstdint>
@@ -17,7 +17,7 @@
 
 using uint32 = uint32_t;
 
-struct MYSQL { int id; };
+struct MYSQL { bool library_allocated = false; };
 struct MYSQL_RES { int rows; };
 constexpr unsigned CR_SERVER_GONE_ERROR = 2006, CR_SERVER_LOST = 2013;
 constexpr int MYSQL_ERRMSG_SIZE = 512;
@@ -25,14 +25,22 @@ constexpr int MYSQL_ERRMSG_SIZE = 512;
 struct FakeServer {
 	unsigned error = 0;
 	int closes = 0, inits = 0, connects = 0;
+	MYSQL *last_closed = nullptr;
 	std::vector<std::string> attempted;
 	std::vector<std::string> seen;
 } server;
 MYSQL_RES one_row{1};
 
 constexpr unsigned CLIENT_FOUND_ROWS = 2, CLIENT_COMPRESS = 32, CLIENT_SSL = 2048;
-void mysql_close(MYSQL *) { ++server.closes; }
-MYSQL *mysql_init(MYSQL *handle) { ++server.inits; return handle; }
+void mysql_close(MYSQL *handle) { ++server.closes; server.last_closed = handle; }
+MYSQL *mysql_init(MYSQL *handle)
+{
+	++server.inits;
+	// A library allocation would be released by mysql_close. Keep the
+	// stand-in alive so that a regression reports a failed check safely.
+	static MYSQL allocated{true};
+	return handle ? handle : &allocated;
+}
 MYSQL *mysql_real_connect(MYSQL *handle, const char *, const char *, const char *, const char *,
                           unsigned, const char *, unsigned long)
 {
@@ -100,6 +108,9 @@ enum eStatus { Closed, Connected, Error };
 
 class DBcore {
 public:
+	DBcore();
+	~DBcore() { delete m_mutex; }
+	MYSQL m_mysql_storage{};
 	MYSQL *mysql = nullptr;
 	bool mysqlOwner = true;
 	eStatus pStatus = Closed;
@@ -134,11 +145,35 @@ void check(const char *name, bool ok)
 
 int main()
 {
-	MYSQL handle{1};
+	{
+		DBcore database;
+		DBcore content_db;
+		auto *original = database.mysql;
+		auto *unused = content_db.mysql;
+		check("owner keeps its handle storage across mysql_close",
+			original == &database.m_mysql_storage && !original->library_allocated);
+		server = {};
+		content_db.SetMySQL(database);
+		check("sharing releases only the borrower's unused private handle",
+			server.closes == 1 && server.last_closed == unused && unused != original);
+		server = {};
+		content_db.SetMySQL(database);
+		database.SetMySQL(database);
+		check("rebinding does not close the shared handle or change ownership",
+			untouched() && database.mysqlOwner && !content_db.mysqlOwner);
+		database.pHost = "fixture";
+		database.pStatus = Error;
+		check("an owner reconnect between snapshots preserves the borrower's address",
+			database.Open() && server.closes == 1 && server.last_closed == original &&
+			server.inits == 1 && server.connects == 1 && database.mysql == original &&
+			content_db.mysql == original && !original->library_allocated);
+		check("borrower can take a snapshot after that owner reconnect",
+			content_db.TransactionBeginStrict().Success() && content_db.QueryDatabase("SELECT 1").Success()
+			&& content_db.TransactionCommitStrict().Success());
+	}
 
 	{
 		DBcore database;
-		database.mysql = &handle;
 		database.pStatus = Connected;
 		DBcore content_db;
 		content_db.SetMySQL(database);
@@ -153,7 +188,6 @@ int main()
 
 	{
 		DBcore database;
-		database.mysql = &handle;
 		database.pStatus = Connected;
 		server = {};
 		check("an owned connection starts a strict transaction", database.TransactionBeginStrict().Success());
@@ -172,7 +206,6 @@ int main()
 		for (bool at_commit : {false, true}) {
 			std::cout << "disconnect " << error << (at_commit ? " at commit" : " at count") << "\n";
 			DBcore database;
-			database.mysql = &handle;
 			database.pStatus = Connected;
 			DBcore content_db;
 			content_db.SetMySQL(database);
@@ -205,7 +238,6 @@ int main()
 
 	{
 		DBcore database;
-		database.mysql = &handle;
 		database.pStatus = Connected;
 		DBcore content_db;
 		content_db.SetMySQL(database);
@@ -224,7 +256,6 @@ int main()
 
 	{
 		DBcore database;
-		database.mysql = &handle;
 		database.pStatus = Connected;
 		DBcore proxy;
 		proxy.SetMySQL(database);
