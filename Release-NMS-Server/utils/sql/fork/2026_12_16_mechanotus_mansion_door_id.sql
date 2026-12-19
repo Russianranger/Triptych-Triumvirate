@@ -27,19 +27,21 @@
 
 UPDATE `doors`
    SET `doorid` = 120
- WHERE `zone` = 'mechanotus'
+ WHERE `zone` = 'mechanotus' AND `id` = 152422
    AND `version` = 0
    AND `name` = 'OBJ_MANSION_DOOR'
    AND `doorid` = 300
    AND NOT EXISTS (
          SELECT 1 FROM (
            SELECT `id` FROM `doors`
-            WHERE `zone` = 'mechanotus' AND `version` = 0 AND `doorid` = 120
+            WHERE `zone` = 'mechanotus' AND `version` IN (0,100) AND MOD(`doorid`,256) = 120
          ) AS `taken`
        );
 
--- VERIFY (read-only): a Mansion door in version 0 that is not at id 120.
-SELECT 'F26 Mansion door not moved' AS `check`, `id`, `doorid`, `version`, `name`
-  FROM `doors`
- WHERE `zone` = 'mechanotus' AND `version` = 0
-   AND `name` = 'OBJ_MANSION_DOOR' AND `doorid` <> 120;
+-- VERIFY (read-only): detect missing, moved and colliding IDs.
+SELECT 'F26 Mansion door missing or conflicting' AS `check`, e.id, d.doorid, d.version, d.name
+  FROM (SELECT 152422 AS id) e LEFT JOIN doors d ON d.id=e.id
+ WHERE d.id IS NULL OR d.zone <> 'mechanotus' OR d.version <> 0
+    OR d.name <> 'OBJ_MANSION_DOOR' OR d.doorid <> 120
+    OR EXISTS (SELECT 1 FROM doors o WHERE o.id <> e.id AND o.zone='mechanotus'
+               AND o.version IN (0,100) AND MOD(o.doorid,256)=120);

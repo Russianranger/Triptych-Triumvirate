@@ -6,48 +6,66 @@
 --   mariadb -u <user> -p <database> < fork_verify.sql
 
 -- 2026_12_16_item_script_ids.sql
--- VERIFY (read-only): listed items that still have a script id (a local
--- mapping kept on purpose, or one to check by hand).
-SELECT 'F133 item script id kept' AS `check`, `id`, `Name`, `scriptfileid`, `charmfile`
-  FROM `items`
- WHERE `scriptfileid` <> 0
-   AND `id` IN (37950, 37951, 37952, 37953, 87185, 87292, 88283);
+-- VERIFY (read-only): include absent targets.
+SELECT 'F133 missing item or local mapping' AS `check`, e.id, i.Name, i.scriptfileid, i.charmfile
+  FROM (SELECT 37950 AS id UNION ALL SELECT 37951 UNION ALL SELECT 37952 UNION ALL SELECT 37953
+        UNION ALL SELECT 87185 UNION ALL SELECT 87292 UNION ALL SELECT 88283) e
+  LEFT JOIN items i ON i.id=e.id
+ WHERE i.id IS NULL OR i.scriptfileid <> 0 OR COALESCE(i.charmfile,'') <> '';
 
 -- 2026_12_16_mechanotus_mansion_door_id.sql
--- VERIFY (read-only): a Mansion door in version 0 that is not at id 120.
-SELECT 'F26 Mansion door not moved' AS `check`, `id`, `doorid`, `version`, `name`
-  FROM `doors`
- WHERE `zone` = 'mechanotus' AND `version` = 0
-   AND `name` = 'OBJ_MANSION_DOOR' AND `doorid` <> 120;
+-- VERIFY (read-only): detect missing, moved and colliding IDs.
+SELECT 'F26 Mansion door missing or conflicting' AS `check`, e.id, d.doorid, d.version, d.name
+  FROM (SELECT 152422 AS id) e LEFT JOIN doors d ON d.id=e.id
+ WHERE d.id IS NULL OR d.zone <> 'mechanotus' OR d.version <> 0
+    OR d.name <> 'OBJ_MANSION_DOOR' OR d.doorid <> 120
+    OR EXISTS (SELECT 1 FROM doors o WHERE o.id <> e.id AND o.zone='mechanotus'
+               AND o.version IN (0,100) AND MOD(o.doorid,256)=120);
 
 -- 2026_12_16_perl_npc_qglobals.sql
--- VERIFY (read-only): listed NPCs whose quest-global flag is still off.
-SELECT 'F123 NPC quest globals off' AS `check`, `id`, `name`
-  FROM `npc_types`
- WHERE `qglobal` = 0
-   AND `id` IN (
-   21043, 85153, 216048, 277082, 279039, 279256, 294615, 294637,
-   294638, 294639, 294640, 392025, 392087, 393030, 393041, 394227,
-   401052, 408022, 408027, 408152, 408158, 409139, 413060, 414089,
-   416062, 448171, 705005, 999213, 2000431, 1120001400, 1500200076, 1500200077,
-   1500200078
-   );
+-- VERIFY (read-only): include absent targets.
+SELECT 'F123 missing NPC or flag off' AS `check`, e.id, i.name
+  FROM (SELECT 21043 AS id UNION ALL SELECT 85153 UNION ALL SELECT 216048 UNION ALL SELECT 277082
+        UNION ALL SELECT 279039 UNION ALL SELECT 279256 UNION ALL SELECT 294615 UNION ALL SELECT 294637
+        UNION ALL SELECT 294638 UNION ALL SELECT 294639 UNION ALL SELECT 294640 UNION ALL SELECT 392025
+        UNION ALL SELECT 392087 UNION ALL SELECT 393030 UNION ALL SELECT 393041 UNION ALL SELECT 394227
+        UNION ALL SELECT 401052 UNION ALL SELECT 408022 UNION ALL SELECT 408027 UNION ALL SELECT 408152
+        UNION ALL SELECT 408158 UNION ALL SELECT 409139 UNION ALL SELECT 413060 UNION ALL SELECT 414089
+        UNION ALL SELECT 416062 UNION ALL SELECT 448171 UNION ALL SELECT 705005 UNION ALL SELECT 999213
+        UNION ALL SELECT 2000431 UNION ALL SELECT 1120001400 UNION ALL SELECT 1500200076 UNION ALL SELECT 1500200077
+        UNION ALL SELECT 1500200078) e
+  LEFT JOIN npc_types i ON i.id=e.id
+ WHERE i.id IS NULL OR i.qglobal <> 1;
 
 -- 2026_12_17_charm_of_lore_task.sql
--- VERIFY (read-only): task 3666 rows not in the grouped shape, and the flag
--- Hemfar's script reads if it is missing.
-SELECT 'F05 Charm of Lore task not grouped' AS `check`, `activityid`, `step`, `goalmethod`, `goalcount`
-  FROM `task_activities`
- WHERE `taskid` = 3666
-   AND (`activityid` >= 20
-        OR (`activityid` < 19 AND `step` <> 1)
-        OR (`activityid` = 19 AND (`goalmethod` <> 2 OR `goalcount` <> 18)))
+-- VERIFY (read-only): missing steps and non-global markers also require attention.
+SELECT 'F05 Charm of Lore unexpected activity' AS `check`, activityid, step, goalmethod, goalcount
+  FROM task_activities
+ WHERE taskid = 3666 AND COALESCE((req_activity_id = -1 AND activitytype = 1 AND npc_match_list = '394227'
+       AND target_name = '#Librarian_Hemfar' AND item_list = '' AND zones = ''
+       AND skill_list = '' AND spell_list = '' AND dz_switch_id = 0 AND min_x = 0 AND min_y = 0 AND min_z = 0
+       AND max_x = 0 AND max_y = 0 AND max_z = 0 AND zone_version = -1
+       AND optional = 0 AND list_group = 0 AND step = 1 AND ((activityid BETWEEN 0 AND 18 AND goalmethod = 0 AND goalcount = 1
+         AND HEX(item_id_list) = HEX(CASE activityid
+           WHEN 0 THEN '58715' WHEN 1 THEN '58716' WHEN 2 THEN '58717' WHEN 3 THEN '58718'
+           WHEN 4 THEN '58719' WHEN 5 THEN '58720' WHEN 6 THEN '58721' WHEN 7 THEN '58722'
+           WHEN 8 THEN '58723' WHEN 9 THEN '58724' WHEN 10 THEN '58725' WHEN 11 THEN '58726'
+           WHEN 12 THEN '58727' WHEN 13 THEN '58728' WHEN 14 THEN '58729' WHEN 15 THEN '58730'
+           WHEN 16 THEN '58731' WHEN 17 THEN '58732' WHEN 18 THEN '58733' END)) OR (activityid = 19 AND step = 1 AND goalmethod = 2 AND goalcount = 18
+         AND HEX(description_override) = HEX('Give Hemfar the last eighteen artifacts of the Serpent''s Spine')
+         AND item_id_list = '58734|58735|58736|58737|58738|58739|58740|58741|58742|58743|58744|58745|58746|58747|58748|58749|58750|58767'))),0) = 0
 UNION ALL
-SELECT 'F05 flag nms_fork:charm_of_lore_tasks missing', NULL, NULL, NULL, NULL
-  FROM DUAL
- WHERE NOT EXISTS (SELECT 1 FROM `data_buckets`
-                    WHERE `key` = 'nms_fork:charm_of_lore_tasks' AND `value` = 'grouped'
-                      AND `character_id` = 0);
+SELECT 'F05 missing activity', expected.id, NULL, NULL, NULL FROM (SELECT 0 AS id UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+        UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9
+        UNION ALL SELECT 10 UNION ALL SELECT 11 UNION ALL SELECT 12 UNION ALL SELECT 13 UNION ALL SELECT 14
+        UNION ALL SELECT 15 UNION ALL SELECT 16 UNION ALL SELECT 17 UNION ALL SELECT 18 UNION ALL SELECT 19) expected
+ LEFT JOIN task_activities a ON a.taskid = 3666 AND a.activityid = expected.id WHERE a.taskid IS NULL
+UNION ALL
+SELECT 'F05 flag missing or conflicting', NULL, NULL, NULL, NULL FROM DUAL
+ WHERE (SELECT COUNT(*) FROM data_buckets WHERE `key` = 'nms_fork:charm_of_lore_tasks' AND character_id = 0
+             AND account_id = 0 AND bot_id = 0 AND npc_id = 0 AND zone_id = 0 AND instance_id = 0) <> 1
+    OR NOT EXISTS (SELECT 1 FROM data_buckets WHERE `key` = 'nms_fork:charm_of_lore_tasks' AND character_id = 0
+             AND account_id = 0 AND bot_id = 0 AND npc_id = 0 AND zone_id = 0 AND instance_id = 0 AND HEX(`value`) = HEX('grouped') AND expires = 0);
 
 -- 2026_12_17_drakkin_heritage_tasks.sql
 -- VERIFY (read-only): trophy task steps still waiting on themselves or still
@@ -59,23 +77,38 @@ SELECT 'F122 trophy task step not fixed' AS `check`, `taskid`, `activityid`, `re
         OR (`activityid` = 1 AND `zones` = '55'));
 
 -- 2026_12_17_illis_taberish_task.sql
--- VERIFY (read-only): the step if it still cannot count a kill.
-SELECT 'F70 Illis kill step not fixed' AS `check`, `taskid`, `activityid`, `activitytype`, `zones`
-  FROM `task_activities`
- WHERE `taskid` = 620015 AND `activityid` = 0 AND `activitytype` <> 2;
+-- VERIFY (read-only): an absent activity cannot count any kills.
+SELECT 'F70 Illis missing or incorrect kill step' AS `check`, e.taskid, e.activityid, a.activitytype, a.zones
+  FROM (SELECT 620015 AS taskid, 0 AS activityid) e
+  LEFT JOIN task_activities a ON a.taskid=e.taskid AND a.activityid=e.activityid
+ WHERE a.taskid IS NULL OR a.activitytype <> 2 OR a.zones <> '25;85;84;94;397;422;399;443'
+    OR a.goalcount <> 4 OR COALESCE(a.item_id_list,'') <> ''
+    OR COALESCE(a.npc_match_list,'') <> '1500200040|1500200041|1500200042|1500200043|1500200044|1500200045|1500200046|1500200047|1500200048|1500200049|1500200050|1500200051|1500200052|1500200053|1500200054|1500200055|1500200056|1500200057|1500200058|1500200059|1500200060|1500200061|1500200062|1500200063|1500200064|1500200065|1500200066|1500200067|1500200068|1500200069|1500200070|1500200071';
 
 -- 2026_12_17_loping_vrald_task.sql
--- VERIFY (read-only): a step the loader drops, or a last step that is not the
--- hand-in to Vrald.
-SELECT 'F115 task 302000 last step' AS `check`, `taskid`, `activityid`, `activitytype`, `npc_match_list`
-  FROM `task_activities`
- WHERE `taskid` = 302000
-   AND (`activityid` >= 20
-        OR (`activityid` = 19 AND NOT (`activitytype` = 1 AND `npc_match_list` = '443155')));
+-- VERIFY (read-only): missing and altered steps as well as surplus steps.
+SELECT 'F115 task 302000 last step' AS `check`, taskid, activityid, activitytype, npc_match_list
+  FROM task_activities
+ WHERE taskid = 302000 AND (activityid >= 20 OR
+       (activityid = 19 AND COALESCE((req_activity_id = -1 AND step = activityid + 1 AND goalmethod = 0 AND goalcount = 1
+       AND item_id_list = '36636' AND item_list = 'Wegar''s Last Words' AND zones = '443'
+       AND skill_list = '-1' AND spell_list = '0' AND dz_switch_id = 0 AND min_x = 0 AND min_y = 0 AND min_z = 0
+       AND max_x = 0 AND max_y = 0 AND max_z = 0 AND zone_version = -1
+       AND optional = 0 AND list_group = 0 AND activitytype = 1 AND HEX(target_name) = HEX('Vrald') AND npc_match_list = '443155'
+       AND HEX(description_override) = HEX('Deliver 1 Wegar''s Last Words to Vrald')),0) = 0))
+UNION ALL
+SELECT 'F115 missing activity', 302000, expected.id, NULL, NULL FROM (SELECT 0 AS id UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+        UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9
+        UNION ALL SELECT 10 UNION ALL SELECT 11 UNION ALL SELECT 12 UNION ALL SELECT 13 UNION ALL SELECT 14
+        UNION ALL SELECT 15 UNION ALL SELECT 16 UNION ALL SELECT 17 UNION ALL SELECT 18 UNION ALL SELECT 19) expected
+ LEFT JOIN task_activities a ON a.taskid=302000 AND a.activityid=expected.id WHERE a.taskid IS NULL;
 
 -- 2026_12_17_soke_icecore_spawns.sql
--- VERIFY (read-only): Soke or Icecore still without a spawn point.
-SELECT 'F27 no spawn point' AS `check`, e.`spawngroupID`, e.`npcID`
-  FROM `spawnentry` e
- WHERE e.`spawngroupID` IN (1520009212, 1520009213)
-   AND NOT EXISTS (SELECT 1 FROM `spawn2` s WHERE s.`spawngroupID` = e.`spawngroupID`);
+-- VERIFY (read-only): include missing prerequisites and local placements.
+SELECT 'F27 missing entry or different spawn point' AS `check`, e.spawngroupID, e.npcID
+  FROM (SELECT 1520009212 AS spawngroupID, 1120002509 AS npcID, 'potactics' AS zone, 1000 AS x, 1335 AS y, -325 AS z
+        UNION ALL SELECT 1520009213, 1120002510, 'ponightmare', 4400, -5800, 0) e
+ WHERE NOT EXISTS (SELECT 1 FROM spawnentry a WHERE a.spawngroupID=e.spawngroupID AND a.npcID=e.npcID)
+    OR NOT EXISTS (SELECT 1 FROM spawn2 p WHERE p.spawngroupID=e.spawngroupID AND p.zone=e.zone AND p.version=0
+                   AND p.x=e.x AND p.y=e.y AND p.z=e.z)
+    OR (SELECT COUNT(*) FROM spawn2 p WHERE p.spawngroupID=e.spawngroupID) <> 1;

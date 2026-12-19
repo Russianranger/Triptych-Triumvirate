@@ -36,8 +36,11 @@ SELECT 1520009213, 'ponightmare', 0, 4400.0, -5800.0, 0.0, 0, 7200, 1800, 0
  WHERE EXISTS (SELECT 1 FROM `spawnentry` WHERE `spawngroupID` = 1520009213 AND `npcID` = 1120002510)
    AND NOT EXISTS (SELECT 1 FROM `spawn2` WHERE `spawngroupID` = 1520009213);
 
--- VERIFY (read-only): Soke or Icecore still without a spawn point.
-SELECT 'F27 no spawn point' AS `check`, e.`spawngroupID`, e.`npcID`
-  FROM `spawnentry` e
- WHERE e.`spawngroupID` IN (1520009212, 1520009213)
-   AND NOT EXISTS (SELECT 1 FROM `spawn2` s WHERE s.`spawngroupID` = e.`spawngroupID`);
+-- VERIFY (read-only): include missing prerequisites and local placements.
+SELECT 'F27 missing entry or different spawn point' AS `check`, e.spawngroupID, e.npcID
+  FROM (SELECT 1520009212 AS spawngroupID, 1120002509 AS npcID, 'potactics' AS zone, 1000 AS x, 1335 AS y, -325 AS z
+        UNION ALL SELECT 1520009213, 1120002510, 'ponightmare', 4400, -5800, 0) e
+ WHERE NOT EXISTS (SELECT 1 FROM spawnentry a WHERE a.spawngroupID=e.spawngroupID AND a.npcID=e.npcID)
+    OR NOT EXISTS (SELECT 1 FROM spawn2 p WHERE p.spawngroupID=e.spawngroupID AND p.zone=e.zone AND p.version=0
+                   AND p.x=e.x AND p.y=e.y AND p.z=e.z)
+    OR (SELECT COUNT(*) FROM spawn2 p WHERE p.spawngroupID=e.spawngroupID) <> 1;

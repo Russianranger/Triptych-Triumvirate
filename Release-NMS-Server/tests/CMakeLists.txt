@@ -26,7 +26,7 @@ TARGET_LINK_LIBRARIES(tests common cppunit fmt ${SERVER_LIBS})
 
 # Isolate the MMF fixtures from installed profiles and test from a clean checkout.
 SET(test_runtime "${CMAKE_CURRENT_BINARY_DIR}/runtime")
-FILE(MAKE_DIRECTORY "${test_runtime}")
+FILE(MAKE_DIRECTORY "${test_runtime}/shared")
 CONFIGURE_FILE("${CMAKE_CURRENT_SOURCE_DIR}/../eqemu_config.json.example" "${test_runtime}/eqemu_config.json" COPYONLY)
 ADD_TEST(NAME server_unit_tests COMMAND tests WORKING_DIRECTORY "${test_runtime}")
 

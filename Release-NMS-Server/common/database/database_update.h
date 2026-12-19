@@ -24,7 +24,7 @@ class DatabaseUpdate {
 public:
 	DatabaseVersion GetDatabaseVersions();
 	DatabaseVersion GetBinaryDatabaseVersions();
-	void CheckDbUpdates();
+	bool CheckDbUpdates();
 	std::string GetQueryResult(const ManifestEntry& e);
 	static bool ShouldRunMigration(ManifestEntry &e, std::string query_result);
 	bool UpdateManifest(std::vector<ManifestEntry> entries, int version_low, int version_high);
@@ -46,6 +46,9 @@ public:
 	}
 
 private:
+	bool ApplyForkDataFixes();
+	void BackupOnce();
+	bool m_backup_attempted = false;
 	bool m_skip_backup = false;
 	int  m_dump_timeout_minutes = 15;
 	bool m_fail_on_dump_failure = true;

@@ -116,6 +116,9 @@ again = snapshot(db, "task_activities")
 db.executescript(apply_sql)
 check("F70: running it again changes nothing", snapshot(db, "task_activities") == again)
 
+db.execute("DELETE FROM task_activities WHERE activityid=0")
+check("F70 reports an absent kill step", len(db.execute(verify).fetchall()) == 1)
+
 # F27: Soke of Storms and Icecore spawn points ------------------------------------
 apply_sql, verify = parts("2026_12_17_soke_icecore_spawns.sql")
 
@@ -163,5 +166,6 @@ db.executescript(apply_sql)
 check("F27: a group that no longer holds Soke or Icecore gets no point",
       db.execute("SELECT COUNT(*) FROM spawn2 WHERE spawngroupID IN (1520009212, 1520009213)").fetchone()[0] == 0)
 
+check("F27 reports both absent group members", len(db.execute(verify).fetchall()) == 2)
 print("all passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

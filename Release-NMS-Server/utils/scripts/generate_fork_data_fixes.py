@@ -123,7 +123,9 @@ def render():
         "",
         "struct ForkDataFix {",
         "\tstd::string file;   // utils/sql/fork/<file>",
-        "\tstd::string sql;    // guarded statements, applied on every update check",
+        "\tstd::vector<std::string> statements;",
+        "\tstd::string tables; // quoted list for the engine check",
+        "\tbool coupled;       // all rows must verify together after a change",
         "\tstd::string verify; // read-only: the rows the fix left as found",
         "};",
         "",
@@ -148,7 +150,18 @@ def render():
             raise SystemExit("%s: %s" % (name, err))
         inc.append("\t{")
         inc.append("\t\t\"%s\"," % name)
-        inc.append("\t\t" + literal(apply_sql) + ",")
+        # Execute one statement at a time so strict transactions never reconnect
+        # between writes. This splitter understands quoted zone-list delimiters.
+        writes = [re.sub(r"(?m)^[ \t]*--.*$", "", x).strip() for x in statements(apply_sql)]
+        tables = set()
+        for stmt in writes:
+            m = re.match(r"(?:UPDATE|DELETE\s+FROM|INSERT\s+INTO)\s+`?(\w+)", stmt, re.I)
+            if not m:
+                raise ValueError("unrecognized fork statement in " + name)
+            tables.add(m[1])
+        inc.append("\t\t{" + ",\n\t\t ".join(map(literal, writes)) + "},")
+        inc.append("\t\t\"" + ",".join("'%s'" % t for t in sorted(tables)) + "\",")
+        inc.append("\t\t" + ("true" if "charm_of_lore" in name or "loping_vrald" in name else "false") + ",")
         inc.append("\t\t" + literal(verify_sql) + ",")
         inc.append("\t},")
         ver.append("-- " + name)

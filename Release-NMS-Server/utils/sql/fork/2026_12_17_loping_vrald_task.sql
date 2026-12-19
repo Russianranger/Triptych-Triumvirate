@@ -28,27 +28,53 @@
 -- ============================================================================
 
 UPDATE `task_activities`
-   SET `activitytype` = 1,
-       `target_name` = 'Vrald',
-       `npc_match_list` = '443155',
-       `description_override` = 'Deliver 1 Wegar''s Last Words to Vrald'
- WHERE `taskid` = 302000 AND `activityid` = 19
-   AND `activitytype` = 3 AND `npc_match_list` = '' AND `item_id_list` = '36636'
-   AND EXISTS (SELECT 1 FROM (SELECT 1 AS `x` FROM `task_activities`
-                WHERE `taskid` = 302000 AND `activityid` = 20 AND `activitytype` = 1
-                  AND `npc_match_list` = '443155' AND `item_id_list` = '36636' LIMIT 1) AS `release_handin`);
+   SET activitytype = 1, target_name = 'Vrald', npc_match_list = '443155',
+       description_override = 'Deliver 1 Wegar''s Last Words to Vrald'
+ WHERE taskid = 302000 AND activityid = 19 AND req_activity_id = -1 AND step = activityid + 1 AND goalmethod = 0 AND goalcount = 1
+       AND item_id_list = '36636' AND item_list = 'Wegar''s Last Words' AND zones = '443'
+       AND skill_list = '-1' AND spell_list = '0' AND dz_switch_id = 0 AND min_x = 0 AND min_y = 0 AND min_z = 0
+       AND max_x = 0 AND max_y = 0 AND max_z = 0 AND zone_version = -1
+       AND optional = 0 AND list_group = 0
+   AND activitytype = 3 AND target_name = '' AND npc_match_list = ''
+   AND HEX(description_override) = HEX('Loot 1 Wegar''s Last Words')
+   AND (SELECT COUNT(*) = 21 AND SUM(CASE WHEN activityid BETWEEN 0 AND 18 OR (activityid = 20 AND req_activity_id = -1 AND step = activityid + 1 AND goalmethod = 0 AND goalcount = 1
+       AND item_id_list = '36636' AND item_list = 'Wegar''s Last Words' AND zones = '443'
+       AND skill_list = '-1' AND spell_list = '0' AND dz_switch_id = 0 AND min_x = 0 AND min_y = 0 AND min_z = 0
+       AND max_x = 0 AND max_y = 0 AND max_z = 0 AND zone_version = -1
+       AND optional = 0 AND list_group = 0 AND activitytype = 1 AND HEX(target_name) = HEX('Vrald') AND npc_match_list = '443155'
+       AND HEX(description_override) = HEX('Deliver 1 Wegar''s Last Words to Vrald')) OR activityid = 19
+           THEN 1 ELSE 0 END) = 21
+          FROM (SELECT * FROM task_activities WHERE taskid = 302000 LIMIT 22) snapshot_rows);
 
-DELETE FROM `task_activities`
- WHERE `taskid` = 302000 AND `activityid` = 20
-   AND `activitytype` = 1 AND `npc_match_list` = '443155' AND `item_id_list` = '36636'
-   AND EXISTS (SELECT 1 FROM (SELECT 1 AS `x` FROM `task_activities`
-                WHERE `taskid` = 302000 AND `activityid` = 19 AND `activitytype` = 1
-                  AND `npc_match_list` = '443155' AND `item_id_list` = '36636' LIMIT 1) AS `merged_handin`);
+DELETE FROM task_activities
+ WHERE taskid = 302000 AND activityid = 20 AND req_activity_id = -1 AND step = activityid + 1 AND goalmethod = 0 AND goalcount = 1
+       AND item_id_list = '36636' AND item_list = 'Wegar''s Last Words' AND zones = '443'
+       AND skill_list = '-1' AND spell_list = '0' AND dz_switch_id = 0 AND min_x = 0 AND min_y = 0 AND min_z = 0
+       AND max_x = 0 AND max_y = 0 AND max_z = 0 AND zone_version = -1
+       AND optional = 0 AND list_group = 0 AND activitytype = 1 AND HEX(target_name) = HEX('Vrald') AND npc_match_list = '443155'
+       AND HEX(description_override) = HEX('Deliver 1 Wegar''s Last Words to Vrald')
+   AND (SELECT COUNT(*) = 21 AND SUM(CASE WHEN activityid BETWEEN 0 AND 18 OR (activityid IN (19,20) AND req_activity_id = -1 AND step = activityid + 1 AND goalmethod = 0 AND goalcount = 1
+       AND item_id_list = '36636' AND item_list = 'Wegar''s Last Words' AND zones = '443'
+       AND skill_list = '-1' AND spell_list = '0' AND dz_switch_id = 0 AND min_x = 0 AND min_y = 0 AND min_z = 0
+       AND max_x = 0 AND max_y = 0 AND max_z = 0 AND zone_version = -1
+       AND optional = 0 AND list_group = 0 AND activitytype = 1 AND HEX(target_name) = HEX('Vrald') AND npc_match_list = '443155'
+       AND HEX(description_override) = HEX('Deliver 1 Wegar''s Last Words to Vrald'))
+           THEN 1 ELSE 0 END) = 21
+          FROM (SELECT * FROM task_activities WHERE taskid = 302000 LIMIT 22) snapshot_rows);
 
--- VERIFY (read-only): a step the loader drops, or a last step that is not the
--- hand-in to Vrald.
-SELECT 'F115 task 302000 last step' AS `check`, `taskid`, `activityid`, `activitytype`, `npc_match_list`
-  FROM `task_activities`
- WHERE `taskid` = 302000
-   AND (`activityid` >= 20
-        OR (`activityid` = 19 AND NOT (`activitytype` = 1 AND `npc_match_list` = '443155')));
+-- VERIFY (read-only): missing and altered steps as well as surplus steps.
+SELECT 'F115 task 302000 last step' AS `check`, taskid, activityid, activitytype, npc_match_list
+  FROM task_activities
+ WHERE taskid = 302000 AND (activityid >= 20 OR
+       (activityid = 19 AND COALESCE((req_activity_id = -1 AND step = activityid + 1 AND goalmethod = 0 AND goalcount = 1
+       AND item_id_list = '36636' AND item_list = 'Wegar''s Last Words' AND zones = '443'
+       AND skill_list = '-1' AND spell_list = '0' AND dz_switch_id = 0 AND min_x = 0 AND min_y = 0 AND min_z = 0
+       AND max_x = 0 AND max_y = 0 AND max_z = 0 AND zone_version = -1
+       AND optional = 0 AND list_group = 0 AND activitytype = 1 AND HEX(target_name) = HEX('Vrald') AND npc_match_list = '443155'
+       AND HEX(description_override) = HEX('Deliver 1 Wegar''s Last Words to Vrald')),0) = 0))
+UNION ALL
+SELECT 'F115 missing activity', 302000, expected.id, NULL, NULL FROM (SELECT 0 AS id UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+        UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9
+        UNION ALL SELECT 10 UNION ALL SELECT 11 UNION ALL SELECT 12 UNION ALL SELECT 13 UNION ALL SELECT 14
+        UNION ALL SELECT 15 UNION ALL SELECT 16 UNION ALL SELECT 17 UNION ALL SELECT 18 UNION ALL SELECT 19) expected
+ LEFT JOIN task_activities a ON a.taskid=302000 AND a.activityid=expected.id WHERE a.taskid IS NULL;

@@ -239,7 +239,7 @@ FIXES = [
         required(Q + "global/items/CHRMSerpentSeeker.lua", r"e\.self:SetScale\(count / TOTAL\)"),
         exists(S + "utils/sql/fork/2026_12_17_charm_of_lore_task.sql"),
         # third pass: the release item ids are literals; MariaDB 11 refused the CAST (error 1267)
-        required(S + "utils/sql/fork/2026_12_17_charm_of_lore_task.sql", r"WHEN 18 THEN '58733' END;"),
+        required(S + "utils/sql/fork/2026_12_17_charm_of_lore_task.sql", r"WHEN 18 THEN '58733' END"),
         absent(S + "utils/sql/fork/*.sql", r"(?i)\bCAST\s*\([^;]*?\bAS\s+CHAR\b"),
     ]),
     ("F06", "SoD loremaster reclaim: GetFreeSpellBookSlot", [
@@ -943,8 +943,10 @@ FIXES = [
     ]),
     ("F137", "World applies and checks the fork SQL after the migrations on every update check", [
         required(S + "common/database/database_update.cpp", r'#include "fork_data_fixes\.inc"'),
-        required(S + "common/database/database_update.cpp", r"static void ApplyForkDataFixes\(Database \*db\)"),
-        count(S + "common/database/database_update.cpp", r"\n\s*ApplyForkDataFixes\(m_database\);", 2),
+        required(S + "common/database/database_update.cpp", r"bool DatabaseUpdate::ApplyForkDataFixes\(\)"),
+        count(S + "common/database/database_update.cpp", r"\n\s*return ApplyForkDataFixes\(\);", 2),
+        required(S + "common/database/database_update.cpp", r"TransactionRollbackStrict\("),
+        required(S + "world/cli/database_updates.cpp", r"std::exit\(EXIT_FAILURE\)"),
         exists(S + "utils/scripts/generate_fork_data_fixes.py"),
         in_sync(S + "utils/scripts/generate_fork_data_fixes.py",
                 "common/database/fork_data_fixes.inc or utils/sql/fork_verify.sql does not match utils/sql/fork/; "
