@@ -45,17 +45,11 @@ end
 
 function event_trade(e)
 	local item_lib = require("items")
-	-- stage: the combined Bloodwolf Spirit Pouch wakes the Bloodwolf
-	if e.other:IsTaskActive(fort.TASK_LUMPLING)
-		and fort.activity_done(e.other, fort.TASK_LUMPLING, 4) then
-		if e.trade and e.trade.click1 == fort.ITEM.pouch then
-			e.self:Say("There -- the scent is bound. The Bloodwolf waits by "
-				.. "the gardener's huts to the west. Hail him and he will "
-				.. "snuff out Lumpling's trail.")
-			eq.spawn2(fort.NPC.bloodwolf, 0, 0, -1062, 719, 476, 250) -- gardens (TUNABLE)
-			eq.signal(fort.NPC.cogwittle, 0)
-			return
-		end
+	if fort.delivered(e, fort.ITEM.pouch) then
+		e.self:Say("The scent is bound. Hail the Bloodwolf by the gardener's huts to the west.")
+		eq.spawn2(fort.NPC.bloodwolf, 0, 0, -1062, 719, 476, 250)
+		eq.signal(fort.NPC.cogwittle, 0)
 	end
+	fort.delivered(e, fort.ITEM.ring)
 	item_lib.return_items(e.self, e.other, e.trade)
 end

@@ -14,6 +14,7 @@ public:
 	TaskStateTest()
 	{
 		TEST_ADD(TaskStateTest::ActivityFilters);
+		TEST_ADD(TaskStateTest::FinaleProgress);
 		TEST_ADD(TaskStateTest::TestSequenceMode);
 		TEST_ADD(TaskStateTest::TestSteps);
 		TEST_ADD(TaskStateTest::TestStepGaps);
@@ -31,6 +32,28 @@ public:
 		TEST_ADD(TaskStateTest::TestReqActivityIDOptional);
 		TEST_ADD(TaskStateTest::TestReqActivityIDOptionalLastSteps);
 		TEST_ADD(TaskStateTest::TestSelectableRewardSelectorFlag);
+	}
+
+	void FinaleProgress()
+	{
+		TaskInformation task{};
+		int local = 0, total = 0;
+		for (int goal : {1,3,1,1,1,1,1,1,1,1,20}) {
+			task.finale.emplace_back().goal_count = goal;
+		}
+		for (auto &part : task.finale) {
+			for (int i = 0; i < part.goal_count; ++i) {
+				TEST_ASSERT(&task.CurrentObjective(19, total++, &local) == &part);
+				TEST_ASSERT(local == i);
+			}
+		}
+		TEST_ASSERT(total == 32);
+		TEST_ASSERT(task.CurrentObjective(19, total, &local).goal_count == 20 && local == 20);
+		TEST_ASSERT(&task.CurrentObjective(18, 2, &local) == &task.activity_information[18] && local == 2);
+		task.finale.resize(3);
+		task.finale[1].goal_count = 1;
+		TEST_ASSERT(&task.CurrentObjective(19, 1) == &task.finale[1]);
+		TEST_ASSERT(&task.CurrentObjective(19, 2) == &task.finale[2]);
 	}
 
 	void ActivityFilters()

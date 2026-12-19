@@ -224,6 +224,26 @@ struct TaskInformation {
 	uint32_t            request_timer_group;
 	uint32_t            request_timer_seconds;
 	ActivityInformation activity_information[MAXACTIVITIESPERTASK];
+	// Keep the original activity IDs and one cumulative saved count. Only
+	// approved, linear quest finales share the last client-visible slot.
+	std::vector<ActivityInformation> finale;
+	static constexpr int FinaleSlot = MAXACTIVITIESPERTASK - 1;
+
+	const ActivityInformation& CurrentObjective(int id, int done, int *local_count = nullptr) const
+	{
+		if (id == FinaleSlot) {
+			for (const auto &part : finale) {
+				if (done < part.goal_count || &part == &finale.back()) {
+					if (local_count) *local_count = done;
+					return part;
+				}
+				done -= part.goal_count;
+			}
+		}
+		if (local_count) *local_count = done;
+		return activity_information[id];
+	}
+
 	std::vector<int>    selector_ids; // initial active elements for task select window
 	int                 selector_step = std::numeric_limits<int>::max();
 

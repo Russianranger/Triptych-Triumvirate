@@ -35,3 +35,8 @@ end
 function event_death_complete(e)
 	eq.zone_emote(15, "Head Engineer Gearwhir's wrench clatters. The work schedule is pinned to his chassis.")
 end
+local fort = require("sof_fortress")
+
+function event_spawn(e)
+	fort.ensure_quest_drop(e.self, 1520007323, fort.ITEM.schedule, 6)
+end

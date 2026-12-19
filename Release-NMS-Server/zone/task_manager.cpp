@@ -264,19 +264,12 @@ bool TaskManager::LoadTasks(int single_task)
 
 	LogInfo("Loaded [{}] task(s)", repo_tasks.size());
 
+	// Only these two quests have a known linear tail. Fetch every row for
+	// them so a partial or extended definition cannot pay out early.
 	std::string activities_query_filter = fmt::format(
-		"taskid = {} and activityid < {} ORDER BY taskid, activityid ASC",
-		single_task,
-		MAXACTIVITIESPERTASK
+		"{}(activityid < {} OR taskid IN (300034,300036)) ORDER BY taskid, activityid ASC",
+		single_task ? fmt::format("taskid = {} AND ", single_task) : "", MAXACTIVITIESPERTASK
 	);
-
-	// if loading only a single task
-	if (single_task == 0) {
-		activities_query_filter = fmt::format(
-			"activityid < {} ORDER BY taskid, activityid ASC",
-			MAXACTIVITIESPERTASK
-		);
-	}
 
 	// load activity data
 	auto      task_activities = TaskActivitiesRepository::GetWhere(content_db, activities_query_filter);
@@ -285,7 +278,8 @@ bool TaskManager::LoadTasks(int single_task)
 		int step        = a.step;
 		int activity_id = a.activityid;
 
-		if (task_id <= 0 || activity_id < 0 || activity_id >= MAXACTIVITIESPERTASK) {
+		const bool extended = task_id == 300034 || task_id == 300036;
+		if (task_id <= 0 || activity_id < 0 || (!extended && activity_id >= MAXACTIVITIESPERTASK)) {
 
 			// This shouldn't happen, as the SELECT is bounded by MAXTASKS
 			LogTasks(
@@ -306,15 +300,8 @@ bool TaskManager::LoadTasks(int single_task)
 			continue;
 		}
 
-		// create pointer to activity data since declarations get unruly long
-		int                 activity_index = task_data->activity_count;
-		ActivityInformation *ad            = &task_data->activity_information[activity_index];
-
-		// Task Activities MUST be numbered sequentially from 0. If not, log an error
-		// and set the task to nullptr. Subsequent activities for this task will raise
-		// ERR_NOTASK errors.
-		// Change to (activityID != (Tasks[taskID]->activity_count + 1)) to index from 1
-		if (activity_id != task_data->activity_count) {
+		const int expected = task_data->activity_count + static_cast<int>(task_data->finale.size());
+		if (activity_id != expected) {
 			LogTasks(
 				"Error: Activities for Task [{}] (activity_id [{}]) are not sequential starting at 0. Not loading task ",
 				task_id,
@@ -322,6 +309,14 @@ bool TaskManager::LoadTasks(int single_task)
 			);
 			m_task_data.erase(task_id);
 			continue;
+		}
+
+		ActivityInformation *ad;
+		if (activity_id < MAXACTIVITIESPERTASK) {
+			ad = &task_data->activity_information[activity_id];
+			++task_data->activity_count;
+		} else {
+			ad = &task_data->finale.emplace_back();
 		}
 
 		// set activity data
@@ -368,7 +363,7 @@ bool TaskManager::LoadTasks(int single_task)
 		}
 
 		// store initial active element ids for select window
-		if (ad->req_activity_id < 0 && ad->step <= task_data->selector_step)
+		if (activity_id < MAXACTIVITIESPERTASK && ad->req_activity_id < 0 && ad->step <= task_data->selector_step)
 		{
 			if (ad->step < task_data->selector_step)
 			{
@@ -395,7 +390,32 @@ bool TaskManager::LoadTasks(int single_task)
 			ad->description_override.c_str()
 		);
 
-		task_data->activity_count++;
+	}
+
+	for (int id : {300034, 300036}) {
+		if (single_task && single_task != id) continue;
+		auto task = GetTaskData(id);
+		if (!task || task->finale.empty()) continue; // local short definition
+		auto &slot = task->activity_information[TaskInformation::FinaleSlot];
+		auto &parts = task->finale;
+		parts.insert(parts.begin(), slot);
+		bool valid = task->type == TaskType::Quest && parts.size() == (id == 300034 ? 3 : 11);
+		int total = 0;
+		for (size_t i = 0; i < parts.size(); ++i) {
+			const auto &part = parts[i];
+			const int required = id == 300036 && i == 1 ? 3 : id == 300036 && i == 10 ? 20 : 1;
+			valid = valid && part.step == static_cast<int>(MAXACTIVITIESPERTASK + i) &&
+				!part.optional && part.req_activity_id < 0 && part.goal_count == required;
+			total += required;
+		}
+		if (!valid) {
+			LogError("Skipping task [{}] with an unsupported finale. Check the activity order and counts.", id);
+			m_task_data.erase(id);
+			continue;
+		}
+		slot.goal_count = total;
+		slot.description_override = id == 300034 ? "Recover the toolkit, return it to Jemi and slay Veltar" :
+			"Finish the spy network and defeat the steamwork eradicators";
 	}
 
 	LogInfo("Loaded [{}] task activities", task_activities.size());
@@ -1161,8 +1181,8 @@ void TaskManager::SendTaskActivityLong(
 	buf.WriteUInt32(activity_id);
 	buf.WriteUInt32(task_data->activity_information[activity_id].list_group);
 
-	const auto& activity = task_data->activity_information[activity_id];
 	int done_count = client->GetTaskActivityDoneCount(task_data->type, client_task_index, activity_id);
+	const auto& activity = task_data->CurrentObjective(activity_id, done_count, &done_count);
 
 	activity.SerializeObjective(buf, client->ClientVersion(), done_count);
 

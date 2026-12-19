@@ -7,13 +7,17 @@ local LIST_PORTIONS = {
 
 function event_say(e)
 	if e.message:findi("hail") then
-		e.self:Say("Happy Frostfell! I could use help with my [list] or with poor [Ebenizer].")
+		e.self:Say("Happy Frostfell! I could use help with my [list].")
 	elseif e.message:findi("list") then
 		FF.assign(e.other, FF.TASK.LIST)
 		e.self:Say("A grimp tore my List into ten portions! Kill grimps and bring every portion back to me.")
 	elseif e.message:findi("ebenizer") then
-		FF.assign(e.other, FF.TASK.TINAM)
-		e.self:Say("Ebenizer Sprooket, in the Butcherblock Mountains, needs a Frostfell gift for Tinam. Seek him near the docks.")
+		-- The released task starts at activity 5. Do not offer an unloadable task.
+		if e.other:IsTaskActive(FF.TASK.TINAM) then
+			e.self:Say("Seek Ebenizer Sprooket near the Butcherblock docks.")
+		else
+			e.self:Say("Ebenizer has no work for you right now.")
+		end
 	end
 end
 
@@ -29,7 +33,7 @@ function event_trade(e)
 		p:SummonItem(87561)
 		p:UpdateTaskActivity(FF.TASK.LIST, 0, 1)
 		p:UpdateTaskActivity(FF.TASK.LIST, 1, 1)
-	elseif p:IsTaskActive(FF.TASK.TINAM) and item_lib.check_turn_in(e.trade, {item1 = FF.ITEM.DOLLY}) then
+	elseif p:IsTaskActivityActive(FF.TASK.TINAM, 10) and item_lib.check_turn_in(e.trade, {item1 = FF.ITEM.DOLLY}) then
 		e.self:Say("The clockwork dolly! Tinam will be so happy. Here is a Frostfell Tree for your trouble.")
 		p:SummonItem(87565)
 		p:UpdateTaskActivity(FF.TASK.TINAM, 10, 1)

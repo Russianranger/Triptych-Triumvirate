@@ -770,7 +770,8 @@ int ClientTaskState::UpdateTasks(Client* client, const TaskUpdateFilter& filter,
 
 		for (const ClientActivityInformation& client_activity : client_task.activity)
 		{
-			const ActivityInformation& activity = task->activity_information[client_activity.activity_id];
+			if (client_activity.activity_id < 0 || client_activity.activity_id >= task->activity_count) continue;
+			const auto& activity = task->CurrentObjective(client_activity.activity_id, client_activity.done_count);
 
 			if (CanUpdate(client, filter, client_task.task_id, activity, client_activity))
 			{
@@ -828,7 +829,8 @@ std::pair<int, int> ClientTaskState::FindTask(Client* client, const TaskUpdateFi
 
 		for (const ClientActivityInformation& client_activity : client_task.activity)
 		{
-			const ActivityInformation& activity = task->activity_information[client_activity.activity_id];
+			if (client_activity.activity_id < 0 || client_activity.activity_id >= task->activity_count) continue;
+			const auto& activity = task->CurrentObjective(client_activity.activity_id, client_activity.done_count);
 			if (CanUpdate(client, filter, client_task.task_id, activity, client_activity))
 			{
 				return std::make_pair(client_task.task_id, client_activity.activity_id);
@@ -1031,7 +1033,10 @@ int ClientTaskState::IncrementDoneCount(
 		count
 	);
 
-	int remaining = task_data->activity_information[activity_id].goal_count - info->activity[activity_id].done_count;
+	int local_count = 0;
+	const auto &objective = task_data->CurrentObjective(activity_id, info->activity[activity_id].done_count, &local_count);
+	// A single event (including a stack) can only credit the current objective.
+	int remaining = objective.goal_count - local_count;
 	count = std::min(count, remaining);
 
 	// shared task shim
@@ -1090,7 +1095,7 @@ int ClientTaskState::IncrementDoneCount(
 
 	if (task_data->type != TaskType::Shared) {
 		// live messages for each increment of non-shared tasks
-		auto activity_type = task_data->activity_information[activity_id].activity_type;
+		auto activity_type = objective.activity_type;
 		int msg_count = 1;
 
 		if (activity_type != TaskActivityType::GiveCash) {

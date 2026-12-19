@@ -1,11 +1,13 @@
 -- a valve inspector (437167) -- Spy Reports (300036) Mansion finale.
--- Hail + "ready" starts the ring event: five waves of Steamwork
+-- Hail + "ready" starts the ring event: four waves of Steamwork
 -- Eradicators. The task's kill activity (20) tracks the credit.
 
 function event_say(e)
 	if e.message:findi("ready") then
-		if e.other:IsTaskActive(300036)
+		if e.other:IsTaskActivityActive(300036, 19)
+			and e.other:GetTaskActivityDoneCount(300036, 19) >= 12
 			and e.self:GetEntityVariable("ring") ~= "1" then
+			e.self:SetEntityVariable("wave_n", "0")
 			e.self:SetEntityVariable("ring", "1")
 			e.self:Say("Ready the lines! The valve spins -- they know we "
 				.. "are here! Eradicators, FORWARD!")
@@ -20,9 +22,16 @@ function event_say(e)
 end
 
 function event_timer(e)
+	if e.timer == "reset" then
+		e.self:StopTimer("reset")
+		e.self:SetEntityVariable("ring", "0")
+		return
+	end
+	if e.timer ~= "wave" then return end
 	local wave = tonumber(e.self:GetEntityVariable("wave_n") or "0") or 0
 	if wave >= 4 then
 		e.self:StopTimer("wave")
+		e.self:SetTimer("reset", 300000)
 		return
 	end
 	e.self:SetEntityVariable("wave_n", tostring(wave + 1))
