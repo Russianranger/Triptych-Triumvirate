@@ -109,7 +109,7 @@ def main():
     cxx = shutil.which("g++") or shutil.which("clang++")
     cpp_dir = os.path.join(HERE, "cpp")
     if not cxx:
-        print("SKIPPED    4 C++ fixture(s): no g++ or clang++ on PATH")
+        print("SKIPPED    5 C++ fixture(s): no g++ or clang++ on PATH")
     else:
         with tempfile.TemporaryDirectory() as tmp:
             item_cpp = os.path.join(SERVER, "common", "item_instance.cpp")
@@ -117,7 +117,18 @@ def main():
                        extract(item_cpp, r"void EQ::ItemInstance::ScaleItem\("),
                        extract(item_cpp, r"const EQ::ItemData\s*\*\s*EQ::ItemInstance::GetItem\(\)\s*const")]
             scaling = None if None in scaling else "\n\n".join(scaling)
+            buckets = os.path.join(SERVER, "common", "data_bucket.cpp")
+            persistence = [
+                extract(os.path.join(SERVER, "zone", "bot.cpp"), r"bool Bot::Save\(\)"),
+                extract(buckets, r"bool DataBucket::CheckBucketMatch\("),
+                extract(buckets, r"void Invalidate\("),
+                extract(buckets, r"bool Persist\("),
+                extract(buckets, r"bool Preload\("),
+                extract(buckets, r"void DataBucket::BulkLoadEntitiesToCache\("),
+                extract(buckets, r"void DataBucket::DeleteCachedBuckets\("),
+            ]
             pieces = {
+                "persistence.inc": None if None in persistence else "\n\n".join(persistence),
                 "checkhandin_body.inc": extract(os.path.join(SERVER, "zone", "npc.cpp"), r"bool NPC::CheckHandin\("),
                 "augment_check.inc": extract(os.path.join(SERVER, "zone", "client_packet.cpp"),
                                              r"enum class AugmentSocketCheck", r"void Client::Handle_OP_AugmentItem"),
@@ -133,6 +144,7 @@ def main():
             for test, needs in (("test_handin.cpp", "checkhandin_body.inc"),
                                 ("test_augment.cpp", "augment_check.inc"),
                                 ("test_shroud.cpp", None),
+                                ("test_persistence.cpp", "persistence.inc"),
                                 ("test_charm_scale.cpp", "item_instance_scaling.inc")):
                 if needs and pieces[needs] is None:
                     failed |= report("cpp/" + test, 1, f"FAIL could not find the code for {needs} in the server source")
