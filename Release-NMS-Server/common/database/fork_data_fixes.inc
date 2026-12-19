@@ -244,12 +244,22 @@ SELECT 'F123 NPC quest globals off' AS `check`, `id`, `name`
 --
 -- ============================================================================
 
+-- Each step's release item id is written out as a string literal. A CAST to
+-- CHAR takes the connection's character set (utf8mb4 when world runs
+-- database:updates against MariaDB 11), and MariaDB refuses to compare that with
+-- the latin1 item_id_list (error 1267, "Illegal mix of collations"), which
+-- stopped the whole file. A literal takes the column's character set.
 UPDATE `task_activities`
    SET `step` = 1
  WHERE `taskid` = 3666 AND `activityid` BETWEEN 0 AND 18
    AND `activitytype` = 1 AND `goalmethod` = 0 AND `goalcount` = 1
    AND `req_activity_id` = -1 AND `step` = `activityid` + 1
-   AND `item_id_list` = CAST(58715 + `activityid` AS CHAR);
+   AND `item_id_list` = CASE `activityid`
+         WHEN 0 THEN '58715' WHEN 1 THEN '58716' WHEN 2 THEN '58717' WHEN 3 THEN '58718'
+         WHEN 4 THEN '58719' WHEN 5 THEN '58720' WHEN 6 THEN '58721' WHEN 7 THEN '58722'
+         WHEN 8 THEN '58723' WHEN 9 THEN '58724' WHEN 10 THEN '58725' WHEN 11 THEN '58726'
+         WHEN 12 THEN '58727' WHEN 13 THEN '58728' WHEN 14 THEN '58729' WHEN 15 THEN '58730'
+         WHEN 16 THEN '58731' WHEN 17 THEN '58732' WHEN 18 THEN '58733' END;
 
 UPDATE `task_activities`
    SET `step` = 1, `goalmethod` = 2, `goalcount` = 18,
