@@ -14,7 +14,8 @@ mocks of the server API and check what it does.
   cpp/   server functions compiled on their own with stand-in types (g++ or
          clang++ with C++20): NPC::CheckHandin from zone/npc.cpp,
          CheckAugmentSocket from zone/client_packet.cpp, common/shroud/aa_preview.h,
-         ItemInstance::Initialize/ScaleItem/GetItem from common/item_instance.cpp
+         ItemInstance::Initialize/ScaleItem/GetItem from common/item_instance.cpp,
+         DBcore strict transactions from common/dbcore.cpp and dbcore.h
   sql/   fork SQL run against copies of the affected release rows (Python sqlite3)
 
 Each fixture prints "ok"/"FAIL" lines and exits non-zero on a failure. A
@@ -109,7 +110,7 @@ def main():
     cxx = shutil.which("g++") or shutil.which("clang++")
     cpp_dir = os.path.join(HERE, "cpp")
     if not cxx:
-        print("SKIPPED    5 C++ fixture(s): no g++ or clang++ on PATH")
+        print("SKIPPED    6 C++ fixture(s): no g++ or clang++ on PATH")
     else:
         with tempfile.TemporaryDirectory() as tmp:
             item_cpp = os.path.join(SERVER, "common", "item_instance.cpp")
@@ -127,8 +128,19 @@ def main():
                 extract(buckets, r"void DataBucket::BulkLoadEntitiesToCache\("),
                 extract(buckets, r"void DataBucket::DeleteCachedBuckets\("),
             ]
+            dbcore = os.path.join(SERVER, "common", "dbcore.cpp")
+            strict = [
+                extract(dbcore, r"MySQLRequestResult DBcore::QueryDatabase\(const char \*query, uint32 querylen, bool retryOnFailureOnce\)"),
+                extract(dbcore, r"MySQLRequestResult DBcore::TransactionBeginStrict\(\)"),
+                extract(dbcore, r"MySQLRequestResult DBcore::TransactionCommitStrict\(\)"),
+                extract(dbcore, r"void DBcore::TransactionRollbackStrict\(\)"),
+                extract(dbcore, r"bool DBcore::TransactionStrictFailed\(\) const"),
+            ]
+            set_mysql = extract(os.path.join(SERVER, "common", "dbcore.h"), r"void SetMySQL\(const DBcore &o\)")
             pieces = {
                 "persistence.inc": None if None in persistence else "\n\n".join(persistence),
+                "dbcore_strict.inc": None if None in strict or set_mysql is None else "\n\n".join(strict),
+                "dbcore_setmysql.inc": set_mysql,
                 "checkhandin_body.inc": extract(os.path.join(SERVER, "zone", "npc.cpp"), r"bool NPC::CheckHandin\("),
                 "augment_check.inc": extract(os.path.join(SERVER, "zone", "client_packet.cpp"),
                                              r"enum class AugmentSocketCheck", r"void Client::Handle_OP_AugmentItem"),
@@ -145,6 +157,7 @@ def main():
                                 ("test_augment.cpp", "augment_check.inc"),
                                 ("test_shroud.cpp", None),
                                 ("test_persistence.cpp", "persistence.inc"),
+                                ("test_dbcore_strict.cpp", "dbcore_strict.inc"),
                                 ("test_charm_scale.cpp", "item_instance_scaling.inc")):
                 if needs and pieces[needs] is None:
                     failed |= report("cpp/" + test, 1, f"FAIL could not find the code for {needs} in the server source")

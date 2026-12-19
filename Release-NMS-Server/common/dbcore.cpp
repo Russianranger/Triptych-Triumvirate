@@ -101,7 +101,9 @@ MySQLRequestResult DBcore::QueryDatabase(const char *query, uint32 querylen, boo
 
 	// Reconnect if we are not connected before hand.
 	if (pStatus != Connected) {
-		if (m_strict_transaction_active) {
+		// Only an owned connection can reopen itself. A borrowed one (SetMySQL,
+		// e.g. content_db with a blank content_database) keeps pStatus Closed.
+		if (m_strict_transaction_active && mysqlOwner) {
 			m_strict_transaction_failed = true;
 			return {};
 		}
