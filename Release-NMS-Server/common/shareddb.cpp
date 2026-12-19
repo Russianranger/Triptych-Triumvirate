@@ -36,6 +36,7 @@
 #include "ipc_mutex.h"
 #include "inventory_profile.h"
 #include "memory_mapped_file.h"
+#include "item_cache.h"
 #include "mysql.h"
 #include "rulesys.h"
 #include "shareddb.h"
@@ -1187,51 +1188,38 @@ void SharedDatabase::ClearOldRecastTimestamps(uint32 char_id)
 	);
 }
 
-void SharedDatabase::GetItemsCount(int32 &item_count, uint32 &max_id)
+void SharedDatabase::GetItemsCount(uint64 &item_count, uint64 &max_id)
 {
-	item_count = -1;
-	max_id = 0;
-
-	const std::string query = "SELECT MAX(id), count(*) FROM items";
-	auto results = QueryDatabase(query);
-	if (!results.Success()) {
-		return;
+	auto result = QueryDatabase("SELECT COUNT(*), MAX(id) FROM items");
+	if (!result.Success() || result.RowCount() != 1) {
+		throw std::runtime_error("Cannot read item dimensions: " + std::string(result.ErrorMessage()));
 	}
-
-	if (results.RowCount() == 0)
-		return;
-
-	auto& row = results.begin();
-
-	if (row[0])
-		max_id = Strings::ToUnsignedInt(row[0]);
-
-	if (row[1])
-		item_count = Strings::ToUnsignedInt(row[1]);
+	auto row = result.begin();
+	item_count = EQ::ItemCache::Number(row[0]);
+	max_id = EQ::ItemCache::Number(row[1]);
 }
 
-bool SharedDatabase::LoadItems(const std::string &prefix) {
-	items_mmf.reset(nullptr);
-
+bool SharedDatabase::LoadItems(const std::string &prefix)
+{
 	try {
-		const auto Config = EQEmuConfig::get();
 		EQ::IPCMutex mutex("items");
-		mutex.Lock();
-		std::string file_name = fmt::format("{}/{}{}", PathManager::Instance()->GetSharedMemoryPath(), prefix, std::string("items"));
-		items_mmf = std::make_unique<EQ::MemoryMappedFile>(file_name);
-		items_hash = std::make_unique<EQ::FixedMemoryHashSet<EQ::ItemData>>(static_cast<uint8*>(items_mmf->Get()), items_mmf->Size());
-		mutex.Unlock();
-
+		if (!mutex.Lock()) throw std::runtime_error("Cannot lock the item cache");
+		const auto file = fmt::format("{}/{}items", PathManager::Instance()->GetSharedMemoryPath(), prefix);
+		auto next = std::make_unique<EQ::MemoryMappedFile>(file);
+		EQ::ItemCache::Validate(*next);
+		auto index = std::make_unique<EQ::ItemCache::Index>(static_cast<uint8 *>(next->Get()), next->Size());
+		items_hash = std::move(index);
+		items_mmf = std::move(next);
+		m_shared_items_count = static_cast<uint32>(items_hash->size());
 		LogInfo("Loaded [{}] items via shared memory", Strings::Commify(m_shared_items_count));
-	} catch(std::exception& ex) {
-		LogError("Error Loading Items: {}", ex.what());
+		return true;
+	} catch (const std::exception &ex) {
+		LogError("Item cache unavailable: {}. Stop services and regenerate shared memory", ex.what());
 		return false;
 	}
-
-	return true;
 }
 
-void SharedDatabase::LoadItems(void *data, uint32 size, int32 items, uint32 max_item_id)
+void SharedDatabase::LoadItems(void *data, uint32 size, uint32 items, uint32 max_item_id)
 {
 	EQ::FixedMemoryHashSet<EQ::ItemData> hash(static_cast<uint8 *>(data), size, items, max_item_id);
 
@@ -1281,15 +1269,19 @@ void SharedDatabase::LoadItems(void *data, uint32 size, int32 items, uint32 max_
 #undef F
 		"updated, minstatus, comment FROM items ORDER BY id";
 	auto results = QueryDatabase(query);
-	if (!results.Success()) {
-		return;
+	if (!results.Success() || results.RowCount() != items) {
+		throw std::runtime_error("Failed to read a consistent item snapshot");
 	}
-
+	std::vector<uint32> ids;
+	ids.reserve(items);
 	for (auto& row = results.begin(); row != results.end(); ++row) {
 		memset(&item, 0, sizeof(EQ::ItemData));
-
-		// Unique Identifier
-		item.ID = Strings::ToUnsignedInt(row[ItemField::id]);
+		const uint64 id = EQ::ItemCache::Number(row[ItemField::id]);
+		if (id > max_item_id || (!ids.empty() && id <= ids.back())) {
+			throw std::runtime_error("Unexpected item ID " + std::to_string(id));
+		}
+		item.ID = static_cast<uint32>(id);
+		ids.push_back(item.ID);
 		item.OriginalID = item.ID;
 		item.Season = 0;
 
@@ -1640,25 +1632,19 @@ void SharedDatabase::LoadItems(void *data, uint32 size, int32 items, uint32 max_
 			}
 		}
 
-		try {
-			hash.insert(item.ID, item);
-		} catch (std::exception &ex) {
-			LogError("Database::LoadItems: {}", ex.what());
-			break;
-		}
+		hash.insert(item.ID, item);
 	}
 
-	for (uint32 id = 0; id < hash.max_key(); ++id) {
-		if (hash.exists(id) && !hash.exists(id + 1000000)) {
-			auto item = hash.find(id);
-			// Power Source items (Energeian orbs) keep their power source slot
-			// even without an Enchanted/Legendary tier; they are batteries, not
-			// tiered upgrade items.
-			if (item->PowerSourceCapacity == 0) {
-				item->Slots &= ~2097152;
-			}
+	if (hash.size() != items || ids.empty() || ids.back() != max_item_id) {
+		throw std::runtime_error("Item snapshot dimensions changed during loading");
+	}
+	// Iterate present IDs including the maximum. Power-source batteries keep
+	// their slot even when they have no upgrade tier.
+	for (uint32 id : ids) {
+		if (!hash.exists(id + 1000000) && hash.at(id).PowerSourceCapacity == 0) {
+			hash.at(id).Slots &= ~2097152;
 		}
-    }
+	}
 }
 
 EQ::ItemData *SharedDatabase::GetItem(uint32 id) const

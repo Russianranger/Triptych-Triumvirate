@@ -24,28 +24,29 @@
 #include "../common/eqemu_exception.h"
 #include "../common/item_data.h"
 
-void LoadItems(SharedDatabase *database, const std::string &prefix) {
+#include "../common/item_cache.h"
+
+void LoadItems(SharedDatabase *database, const std::string &prefix)
+{
 	EQ::IPCMutex mutex("items");
-	mutex.Lock();
-
-	int32 items = -1;
-	uint32 max_item = 0;
-	database->GetItemsCount(items, max_item);
-	
-	if(items == -1) {
-		EQ_EXCEPT("Shared Memory", "Unable to get any items from the database.");
+	if (!mutex.Lock()) throw std::runtime_error("Cannot lock the item cache");
+	if (!database->TransactionBeginStrict().Success()) {
+		throw std::runtime_error("Cannot start item snapshot");
 	}
-	items = 0xFFFFFFF; // Max for client link IDs, 2^20
-	max_item = 0xFFFFFFF;
-	uint32 size = static_cast<uint32>(EQ::FixedMemoryHashSet<EQ::ItemData>::estimated_size(items, max_item));
-
-	auto Config = EQEmuConfig::get();
-	std::string file_name = Config->SharedMemDir + prefix + std::string("items");
-	EQ::MemoryMappedFile mmf(file_name, size);
-	mmf.ZeroFile();
-
-	void *ptr = mmf.Get();
-	database->LoadItems(ptr, size, items, max_item);
-
-	mutex.Unlock();
+	try {
+		uint64 rows = 0, highest = 0;
+		database->GetItemsCount(rows, highest);
+		const auto path = std::filesystem::path(EQEmuConfig::get()->SharedMemDir) / (prefix + "items");
+		EQ::ItemCache::Publish(path, rows, highest, [&](uint8 *data, uint32 size, uint32 count, uint32 maximum) {
+			database->LoadItems(data, size, count, maximum);
+			if (!database->TransactionCommitStrict().Success()) {
+				throw std::runtime_error("Failed to finish item snapshot");
+			}
+		});
+		LogInfo("Verified item cache [{}] rows [{}] highest ID [{}] payload [{}] bytes",
+			path.string(), rows, highest, EQ::ItemCache::Payload(rows, highest));
+	} catch (...) {
+		database->TransactionRollbackStrict();
+		throw;
+	}
 }

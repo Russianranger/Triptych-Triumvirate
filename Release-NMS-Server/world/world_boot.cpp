@@ -313,7 +313,8 @@ bool WorldBoot::DatabaseLoadRoutines(int argc, char **argv)
 	}
 
 	if (!content_db.LoadItems(hotfix_name)) {
-		LogError("Error: Could not load item data. But ignoring");
+		LogError("Cannot start World without a valid item cache");
+		return false;
 	}
 
 	guild_mgr.LoadGuilds();

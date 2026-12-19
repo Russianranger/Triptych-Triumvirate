@@ -26,7 +26,7 @@ Custom windows and systems added for this server:
   unbounded map so each class keeps its own timers.
 - **8-digit say-links** — stock RoF2 only parses 5-digit item link IDs, so high item IDs render
   as `[00000...]` garbage. This extends the parser so Bazaar, trader and quest links work.
-- **Floating combat text**, an **FPS limiter**, and assorted UI fixes.
+- **Floating combat text** and assorted UI fixes. The FPS limiter source is empty in this tree.
 
 Behaviour is controlled by simple flags in [`eqgame_dll/_options.h`](eqgame_dll/_options.h) —
 each one is commented with what it does. Useful ones include gamma restore on crash, `/fov` and
@@ -46,6 +46,12 @@ Everything in `ClientFiles/` is an **overlay**: files that were changed for this
 copied *over* an existing client. It is not a client on its own.
 
 ### 2. Copy the overlay in
+
+Run `build_eqgame_dll.bat` first to rebuild the Win32 Release add-on and stage
+the resulting `dinput8.dll` in `ClientFiles/`. The checkout only supplies the source.
+The helper selects MSVC v143 and the installed Windows 10 SDK, then compares the staged
+file to the new output. If you build in Visual Studio, copy `Release\dinput8.dll`
+to `ClientFiles\` before continuing.
 
 Copy the contents of `ClientFiles/` into your EverQuest folder, keeping the folder structure:
 

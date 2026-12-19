@@ -20,6 +20,7 @@
 #define _EQEMU_MEMORYMAPPEDFILE_H_
 
 #include <string>
+#include <memory>
 #include "types.h"
 
 namespace EQ {
@@ -68,7 +69,11 @@ namespace EQ {
 
 		//! Zeros all the memory in the file, and set it to be unloaded
 		void ZeroFile();
+		void Flush();
+		static constexpr uint64 HeaderSize() { return sizeof(shared_memory_struct); }
+		uint32 PayloadCapacity() const { return size_; }
 	private:
+		MemoryMappedFile(std::string filename, uint32 size, bool create);
 		//! Copy Constructor
 		MemoryMappedFile(const MemoryMappedFile&);
 
@@ -79,7 +84,7 @@ namespace EQ {
 		uint32 size_; //!< Size in bytes of this shared memory object
 		shared_memory_struct *memory_; //!< Underlying data of the shared memory object.
 
-		Implementation *imp_; //!< Underlying implementation.
+		std::unique_ptr<Implementation> imp_; //!< Underlying implementation.
 	};
 } // EQEmu
 

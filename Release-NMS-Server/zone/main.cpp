@@ -386,8 +386,8 @@ int main(int argc, char **argv)
 	database.SetSharedSpellsCount(content_db.GetSpellsCount());
 
 	if (!database.LoadItems(hotfix_name)) {
-		LogError("Loading items failed!");
-		LogError("Failed. But ignoring error and going on..");
+		LogError("Cannot start Zone without a valid item cache");
+		return 1;
 	}
 
 	if (!database.LoadSpells(hotfix_name, &SPDAT_RECORDS, &spells)) {

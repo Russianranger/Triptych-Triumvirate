@@ -189,8 +189,8 @@ public:
 	);
 	EQ::ItemInstance *CreateBaseItem(const EQ::ItemData *item, int16 charges = 0);
 
-	void GetItemsCount(int32 &item_count, uint32 &max_id);
-	void LoadItems(void *data, uint32 size, int32 items, uint32 max_item_id);
+	void GetItemsCount(uint64 &item_count, uint64 &max_id);
+	void LoadItems(void *data, uint32 size, uint32 items, uint32 max_item_id);
 	bool LoadItems(const std::string &prefix);
 	const EQ::ItemData *IterateItems(uint32 *id) const;
 	EQ::ItemData *GetItem(uint32 id) const;
