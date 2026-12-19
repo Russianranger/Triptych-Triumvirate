@@ -9,4 +9,4 @@
 -- If this boot-time write ever fails, the Ponyboy driver re-arms the marker
 -- itself and the behaviour degrades to a rare extra re-roll, never a stale one.
 
-quest.set_data("bazaar_boot_marker", tostring(os.time()), "604800")
+eq.set_data("bazaar_boot_marker", tostring(os.time()), "604800")

@@ -11,7 +11,7 @@ sub EVENT_SAY {
     return;
   }
   if($text=~/join the defense/i){
-    quest::say("I salute you!! Join the hunt. Reports from the front line indicate a rise in the drolvarg population. Abandon your fear and slay these beasts for the greater good. Already, they have taken far too many lives, even my [" . quest::saylink("sibling", false, "sibling's") . "]!! I shall pay you your wages upon the return of four drolvarg teeth.");
+    quest::say("I salute you!! Join the hunt. Reports from the front line indicate a rise in the drolvarg population. Abandon your fear and slay these beasts for the greater good. Already, they have taken far too many lives, even my [" . quest::saylink("sibling", 0, "sibling's") . "]!! I shall pay you your wages upon the return of four drolvarg teeth.");
     return;
   }
   if($text=~/sibling/i){ #Captain Nealith's Brother quest

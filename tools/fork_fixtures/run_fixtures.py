@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Behavior fixtures for this fork's game-logic fixes (see FORK_FIXES.md).
+
+    python3 tools/fork_fixtures/run_fixtures.py            # run every fixture
+    python3 tools/fork_fixtures/run_fixtures.py --lua PATH # pick the Lua interpreter
+
+tools/check_fork_fixes.py --fixtures runs this too. The pattern checks there
+only show that a fix's code is in place; these run the fixed code against small
+mocks of the server API and check what it does.
+
+  lua/   quest scripts run against lua/eqmock.lua (needs luajit, lua5.1, lua5.4
+         or lua on PATH, or --lua / FORK_FIXTURES_LUA)
+  perl/  quest scripts run with mocked quest::, plugin:: and client methods (perl)
+  cpp/   server functions compiled on their own with stand-in types (g++ or
+         clang++ with C++20): NPC::CheckHandin from zone/npc.cpp,
+         CheckAugmentSocket from zone/client_packet.cpp, common/shroud/aa_preview.h,
+         ItemInstance::Initialize/ScaleItem/GetItem from common/item_instance.cpp
+  sql/   fork SQL run against copies of the affected release rows (Python sqlite3)
+
+Each fixture prints "ok"/"FAIL" lines and exits non-zero on a failure. A
+fixture whose toolchain is missing is SKIPPED, never counted as passed. Exit
+status is 1 if any fixture failed. Standard library only.
+"""
+
+import argparse
+import glob
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+QUESTS = os.path.join(ROOT, "Release-NMS-Quests")
+SERVER = os.path.join(ROOT, "Release-NMS-Server")
+
+
+def run(cmd, env=None, cwd=None):
+    r = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=cwd)
+    return r.returncode, (r.stdout + r.stderr).rstrip()
+
+
+def report(name, code, output):
+    """Print one fixture's result; return True when it failed."""
+    lines = output.splitlines()
+    fails = [line for line in lines if line.startswith("FAIL")]
+    if code == 0 and not fails:
+        checks = sum(1 for line in lines if line.startswith("ok"))
+        print(f"OK         {name} ({checks} checks)")
+        return False
+    print(f"FAILED     {name}")
+    for line in (fails or lines[-15:]):
+        print(f"             {line}")
+    return True
+
+
+def find_lua(choice):
+    for cand in ([choice] if choice else []) + [os.environ.get("FORK_FIXTURES_LUA")] + \
+            ["luajit", "lua5.1", "lua5.4", "lua"]:
+        if cand and (os.path.isfile(cand) or shutil.which(cand)):
+            return cand if os.path.isfile(cand) else shutil.which(cand)
+    return None
+
+
+def extract(path, start_pattern, end_pattern=None):
+    """Text of a function (start_pattern up to its closing brace) or of the
+    region from start_pattern up to end_pattern, with CRLF folded to LF."""
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        src = fh.read().replace("\r\n", "\n")
+    m = re.search(start_pattern, src)
+    if not m:
+        return None
+    if end_pattern:
+        e = re.search(end_pattern, src[m.start():])
+        return src[m.start():m.start() + e.start()] if e else None
+    depth, i = 0, src.index("{", m.start())
+    for j in range(i, len(src)):
+        depth += {"{": 1, "}": -1}.get(src[j], 0)
+        if depth == 0:
+            return src[m.start():j + 1]
+    return None
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--lua", help="Lua interpreter to use (LuaJIT or Lua 5.1-5.4)")
+    args = ap.parse_args()
+    failed = False
+
+    lua = find_lua(args.lua)
+    lua_tests = sorted(glob.glob(os.path.join(HERE, "lua", "test_*.lua")))
+    if not lua:
+        print(f"SKIPPED    {len(lua_tests)} Lua fixture(s): no luajit, lua5.1, lua5.4 or lua (use --lua)")
+    else:
+        env = dict(os.environ, QUESTS=QUESTS, FIXTURES=os.path.join(HERE, "lua"))
+        for t in lua_tests:
+            failed |= report("lua/" + os.path.basename(t), *run([lua, t], env=env))
+
+    perl = shutil.which("perl")
+    perl_tests = sorted(glob.glob(os.path.join(HERE, "perl", "test_*.pl")))
+    if not perl:
+        print(f"SKIPPED    {len(perl_tests)} Perl fixture(s): perl is not on PATH")
+    else:
+        for t in perl_tests:
+            failed |= report("perl/" + os.path.basename(t), *run([perl, t, QUESTS]))
+
+    cxx = shutil.which("g++") or shutil.which("clang++")
+    cpp_dir = os.path.join(HERE, "cpp")
+    if not cxx:
+        print("SKIPPED    4 C++ fixture(s): no g++ or clang++ on PATH")
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            item_cpp = os.path.join(SERVER, "common", "item_instance.cpp")
+            scaling = [extract(item_cpp, r"void EQ::ItemInstance::Initialize\("),
+                       extract(item_cpp, r"void EQ::ItemInstance::ScaleItem\("),
+                       extract(item_cpp, r"const EQ::ItemData\s*\*\s*EQ::ItemInstance::GetItem\(\)\s*const")]
+            scaling = None if None in scaling else "\n\n".join(scaling)
+            pieces = {
+                "checkhandin_body.inc": extract(os.path.join(SERVER, "zone", "npc.cpp"), r"bool NPC::CheckHandin\("),
+                "augment_check.inc": extract(os.path.join(SERVER, "zone", "client_packet.cpp"),
+                                             r"enum class AugmentSocketCheck", r"void Client::Handle_OP_AugmentItem"),
+                "item_instance_scaling.inc": scaling,
+                # a stand-in ItemData field for every field those three functions use
+                "item_fields.inc": None if scaling is None else "".join(
+                    "int32 %s = 0;\n" % f for f in sorted(set(re.findall(r"m_(?:item|scaledItem)->(\w+)", scaling)))),
+            }
+            for name, text in pieces.items():
+                if text is not None:
+                    with open(os.path.join(tmp, name), "w") as fh:
+                        fh.write(text)
+            for test, needs in (("test_handin.cpp", "checkhandin_body.inc"),
+                                ("test_augment.cpp", "augment_check.inc"),
+                                ("test_shroud.cpp", None),
+                                ("test_charm_scale.cpp", "item_instance_scaling.inc")):
+                if needs and pieces[needs] is None:
+                    failed |= report("cpp/" + test, 1, f"FAIL could not find the code for {needs} in the server source")
+                    continue
+                exe = os.path.join(tmp, test[:-4])
+                code, out = run([cxx, "-std=c++20", "-w", "-I", tmp, "-I", cpp_dir,
+                                 "-I", os.path.join(SERVER, "common", "shroud"),
+                                 os.path.join(cpp_dir, test), "-o", exe])
+                if code != 0:
+                    lines = ["did not compile:"] + out.splitlines()[:20]
+                    failed |= report("cpp/" + test, code, "\n".join("FAIL " + line for line in lines))
+                    continue
+                failed |= report("cpp/" + test, *run([exe]))
+
+    for t in sorted(glob.glob(os.path.join(HERE, "sql", "test_*.py"))):
+        failed |= report("sql/" + os.path.basename(t), *run([sys.executable, t, ROOT]))
+
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

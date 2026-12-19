@@ -40,7 +40,7 @@ function Protector_Timer(e)
 			e.self:ForeachHateList(
 				function(ent, hate, damage, frenzy)
 					if(ent:IsClient()) then
-						if(ent:CastToMob():GetClass()==16 and damage > 0) then --berserker
+						if(ent:CastToClient():HasClassID(Class.BERSERKER) and damage > 0) then --berserker
 							local currclient=ent:CastToClient();
 							if(math.random(3)==1) then 
 								if(currclient:GetItemIDAt(Slot.Primary) % 1000000 ==16779) then
@@ -122,7 +122,7 @@ function Protector_Death(e)
 	e.self:ForeachHateList(
 		function(ent, hate, damage, frenzy)
 			if(ent:IsClient()) then
-				if(ent:CastToMob():GetClass()==16 and damage > 0) then --berserker
+				if(ent:CastToClient():HasClassID(Class.BERSERKER) and damage > 0) then --berserker
 					local currclient=ent:CastToClient();
 					if(currclient:HasItem(17833) and currclient:HasItem(17898) and currclient:HasItem(17399) and currclient:HasItem(18976)) then
 						currclient:Message(13,"Stepping back for a moment, you look over the axes that you have crafted. Two of them seem to be no more durable than any other axe you've seen, another is completely broken, yet the fourth catches your eye. The blade has nary a nick anywhere on it, the handle seemingly able to withstand immense amounts of punishment.");

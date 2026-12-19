@@ -516,7 +516,7 @@ function fear(e,duration,immune)
 		if immune then
 			make_attackable(e.self, false);
 		end
-		e.self:MoveTo(move_to_x, move_to_y, move_to_z);
+		e.self:MoveTo(move_to_x, move_to_y, move_to_z, e.self:GetHeading(), false);
 	else
 		fear(e,duration,immune);
 	end

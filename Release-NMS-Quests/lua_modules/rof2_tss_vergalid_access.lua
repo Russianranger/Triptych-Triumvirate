@@ -34,7 +34,7 @@ local function is_leader(client)
 end
 
 local function six_present(client)
-    return true -- EQS low-pop adaptation of the fork's six-member gate
+    do return true end -- EQS low-pop adaptation of the fork's six-member gate (do/end: Lua needs return to end a block)
 
     local raid = client:GetRaid()
     local count = 0

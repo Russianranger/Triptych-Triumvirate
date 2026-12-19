@@ -14,19 +14,28 @@ function event_death_complete(e)
 
     if result > spirit_spawn_threshold then return end -- if we can't spawn anything, don't bother with the rest of the logic!
 
-    if e.other:CastToClient():IsGrouped() then -- if client is grouped, loop through client's group and look for people who need the spirits
-        local other_group = e.other:CastToClient():GetGroup();
-        for i = 0, other_group:GroupCount()-1 do
+    -- the killer may be a pet (credit its owner) or not a player at all
+    local killer = e.other;
+    if killer.valid and not killer:IsClient() then killer = killer:GetOwner() end
+    if not (killer.valid and killer:IsClient()) then return end
+    local client = killer:CastToClient();
+
+    -- GetGlobal returns "Undefined" (a true value) when unset; "1" means the quest is started and no spirit has spawned yet
+    if client:IsGrouped() then -- if client is grouped, loop through client's group and look for people who need the spirits
+        local other_group = client:GetGroup();
+        for i = 0, 5 do -- all six slots: a departed member can leave a gap below GroupCount()
             local player = other_group:GetMember(i);
-            -- check for clerics and paladins. stop looking for each one once you find it (so they don't get overwritten by other group members)
-            if not cleric then cleric = player:GetGlobal("Millius_Cleric") and player or false end
-            if not paladin then paladin = player:GetGlobal("Millius_Paladin") and player or false end
-            if cleric and paladin then break end
+            if player.valid and player:IsClient() then -- skip mercs and bots
+                -- check for clerics and paladins. stop looking for each one once you find it (so they don't get overwritten by other group members)
+                if not cleric then cleric = player:GetGlobal("Millius_Cleric") == "1" and player or false end
+                if not paladin then paladin = player:GetGlobal("Millius_Paladin") == "1" and player or false end
+                if cleric and paladin then break end
+            end
         end
 
     else -- if not grouped, just grab globals directly
-        cleric = e.other:GetGlobal("Millius_Cleric") and e.other or false;
-        paladin = e.other:GetGlobal("Millius_Paladin") and e.other or false;
+        cleric = client:GetGlobal("Millius_Cleric") == "1" and client or false;
+        paladin = client:GetGlobal("Millius_Paladin") == "1" and client or false;
     end
 
     -- see if anyone gets lucky!

@@ -12,8 +12,9 @@ sub EVENT_PROXIMITY_SAY {
     if (!$event_started && $entity_list->GetNPCByNPCTypeID(281118)) { #Pixtt_Tixxrt_Kvrok (NoTarget)
       $group = $entity_list->GetGroupByClient($client);
       if ($group) {
-        for ($count = 0; $count < $group->GroupCount(); $count++) {
-          push (@player_list, $group->GetMember($count)->GetName());
+        for ($count = 0; $count < 6; $count++) { # slots are not packed: a member out of zone leaves a gap
+          my $member = $group->GetMember($count);
+          push (@player_list, $member->GetName()) if $member;
         }
         quest::movegrp(281,-1700,-1100,-4);
         quest::settimer(1,370); #Event timer of 6 minutes + 10 seconds prep time
@@ -22,7 +23,7 @@ sub EVENT_PROXIMITY_SAY {
       }
       else {
         push (@player_list, $client->GetName());
-        $client->MovePC(281,-1700,-1100,-4); # Zone: qinimi
+        $client->MovePC(281,-1700,-1100,-4,0); # Zone: qinimi
         quest::settimer(1,370); #Event timer of 6 minutes + 10 seconds prep time
         quest::settimer(2,10); #Start event in 10 seconds
         $event_started = 1;

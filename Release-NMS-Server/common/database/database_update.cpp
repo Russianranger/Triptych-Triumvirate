@@ -10,8 +10,49 @@
 #include "database_update_manifest_custom.cpp"
 #include "database_update_manifest_bots.cpp"
 #include "database_dump_service.h"
+#include "fork_data_fixes.inc"
 
 constexpr int BREAK_LENGTH = 70;
+
+// Fork fix (FORK_FIXES.md, "Database changes"): the guarded data repairs in
+// utils/sql/fork/, embedded by utils/scripts/generate_fork_data_fixes.py. They
+// run after the core, custom and bot migrations on every update check (world
+// boot with auto_database_updates, and `world database:updates`), so a new
+// database, an existing one and a re-imported one all get them, and so does
+// content refreshed without a version change. They take no version number, so
+// they cannot collide with an upstream migration. Each statement changes only
+// rows still in their release state, and each file's read-only check lists the
+// rows it left as found (a local change, or a conflict to settle by hand).
+static void ApplyForkDataFixes(Database *db)
+{
+	for (const auto &f: kForkDataFixes) {
+		auto r = db->QueryDatabaseMulti(f.sql);
+		if (r.ErrorNumber() != 0 && r.ErrorNumber() != 1065) {
+			LogError("Fork data fix [{}] failed ({}) [{}]", f.file, r.ErrorNumber(), r.ErrorMessage());
+			continue;
+		}
+
+		auto v = db->QueryDatabase(f.verify);
+		if (!v.Success()) {
+			LogError("Fork data fix [{}] check failed [{}]", f.file, v.ErrorMessage());
+			continue;
+		}
+
+		if (v.RowCount() == 0) {
+			LogInfo("Fork data fix [{}] in place", f.file);
+			continue;
+		}
+
+		LogWarning("Fork data fix [{}] left [{}] row(s) as found, see the notes in that file", f.file, v.RowCount());
+		for (auto row = v.begin(); row != v.end(); ++row) {
+			std::vector<std::string> columns;
+			for (uint32 i = 0; i < v.ColumnCount(); ++i) {
+				columns.emplace_back(row[i] ? row[i] : "NULL");
+			}
+			LogWarning("  {}", Strings::Join(columns, " | "));
+		}
+	}
+}
 
 DatabaseVersion DatabaseUpdate::GetDatabaseVersions()
 {
@@ -51,6 +92,7 @@ void DatabaseUpdate::CheckDbUpdates()
 	auto v = GetDatabaseVersions();
 	auto b = GetBinaryDatabaseVersions();
 	if (CheckVersionsUpToDate(v, b)) {
+		ApplyForkDataFixes(m_database); // fork fix: see ApplyForkDataFixes
 		return;
 	}
 
@@ -87,6 +129,8 @@ void DatabaseUpdate::CheckDbUpdates()
 			);
 		}
 	}
+
+	ApplyForkDataFixes(m_database); // fork fix: see ApplyForkDataFixes
 }
 
 std::string DatabaseUpdate::GetQueryResult(const ManifestEntry& e)

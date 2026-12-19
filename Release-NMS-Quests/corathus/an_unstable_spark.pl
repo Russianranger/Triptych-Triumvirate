@@ -17,7 +17,7 @@ sub EVENT_TIMER
 			my $m_dist = plugin::DistNoRoot($npc, $ent);
 			if($m_dist <= 10000)
 			{
-				$ent->Damage($npc, 3000, 2993, 4, false);
+				$ent->Damage($npc, 3000, 2993, 4, 0); # was bareword false: the string "false", which is true
 			}
 		}
 		$npc->Kill();

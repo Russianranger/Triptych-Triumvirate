@@ -82,7 +82,7 @@ sub EVENT_TIMER
 				if($h_ent)
 				{
 					my $dmg = ($h_ent->GetMaxHP() * 0.34);
-					$h_ent->Damage($npc, $dmg, 1045, 4, false);
+					$h_ent->Damage($npc, $dmg, 1045, 4, 0); # was bareword false: the string "false", which is true
 				}
 			}
 		}

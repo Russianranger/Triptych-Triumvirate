@@ -844,7 +844,7 @@ sub SodLoremaster {
             next unless _sod_rk3_tier_unlocked($client, $tier);
             foreach my $sid (@{$SOD_RK3_TIERS{$tier}}) {
                 next if $client->HasSpellScribed($sid);
-                my $slot = $client->GetNextAvailableSpellBookSlot();
+                my $slot = $client->GetFreeSpellBookSlot(); # Perl name for C++ GetNextAvailableSpellBookSlot
                 if ($slot < 0) {
                     $client->Message(13, "Your spell book is full; some "
                         . "lore could not be scribed.");

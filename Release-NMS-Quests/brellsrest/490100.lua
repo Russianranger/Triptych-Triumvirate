@@ -51,16 +51,14 @@ end
 
 function event_trade(e)
 	local item_lib = require("items")
-	-- Deconstruction
-	if item_lib.check_turn_in(e.trade, { item1 = KEY_EMBLEM })
-		and not prog.has_flag(e.other, prog.FLG.trial_decon) then
-		prog.request_raid(e, decon_dz, 80, nil)
-		return
-	end
-	-- Creation
-	if item_lib.check_turn_in(e.trade, { item1 = KEY_EMBLEM })
-		and prog.has_flag(e.other, prog.FLG.trial_decon) then
-		prog.request_raid(e, creation_dz, 80, nil)
+	-- Deconstruction, or Creation once Deconstruction is done. Checked once,
+	-- because a passing check takes the emblem whatever follows it.
+	if item_lib.check_turn_in(e.trade, { item1 = KEY_EMBLEM }) then
+		if prog.has_flag(e.other, prog.FLG.trial_decon) then
+			prog.request_raid(e, creation_dz, 80, nil, KEY_EMBLEM)
+		else
+			prog.request_raid(e, decon_dz, 80, nil, KEY_EMBLEM)
+		end
 		return
 	end
 	-- Audience
@@ -71,7 +69,7 @@ function event_trade(e)
 			e.self:Say("The amulet is not enough. Both [trials] first.")
 			return
 		end
-		prog.request_raid(e, audience_dz, 80, nil)
+		prog.request_raid(e, audience_dz, 80, nil, KEY_AMULET)
 		return
 	end
 	item_lib.return_items(e.self, e.other, e.trade)

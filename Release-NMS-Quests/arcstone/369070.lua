@@ -10,6 +10,11 @@ local SPLIT_PCT = 12;
 
 local split = false;
 
+function event_spawn(e)
+	split = false;
+	eq.set_next_hp_event(SPLIT_PCT); -- EVENT_HP only fires once armed
+end
+
 function event_hp(e)
 	if split then
 		return;

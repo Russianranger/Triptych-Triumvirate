@@ -7,7 +7,7 @@ sub EVENT_SAY {
  if (plugin::HasClassName($client, "Druid")) {
 	
   if ($text=~/animated heads/i) {
-    quest::say("Heh, so you've heard of that, have you. Too funny if you ask me. Who would [" . quest::saylink("i want to animate a skull",false,"want") . "] to animate a skull? Darn things can't do any useful work. They can't even talk!");
+    quest::say("Heh, so you've heard of that, have you. Too funny if you ask me. Who would [" . quest::saylink("i want to animate a skull",0,"want") . "] to animate a skull? Darn things can't do any useful work. They can't even talk!");
 	quest::settimer("d1",2);	
   }
   if ($text=~/animate a skull/i) {
@@ -111,7 +111,7 @@ sub EVENT_TIMER {
   }
   if ($timer eq "d9") {
     quest::stoptimer("d9");    
-    quest::say("Yah, ya gotta sing the [" . quest::saylink("song") . "]. Stand right were I am and sing it a lot. If you do that, we'll get a copy of that stupid spell for ya, for all the good it will do. So [" . quest::saylink("i will do it", false, "will you do it") . "]? We don't have all day to wait for... oh, well, yeah, I guess we do.");
+    quest::say("Yah, ya gotta sing the [" . quest::saylink("song") . "]. Stand right were I am and sing it a lot. If you do that, we'll get a copy of that stupid spell for ya, for all the good it will do. So [" . quest::saylink("i will do it", 0, "will you do it") . "]? We don't have all day to wait for... oh, well, yeah, I guess we do.");
   }
   if ($timer eq "d10") {
     quest::stoptimer("d10");    

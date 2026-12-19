@@ -209,17 +209,16 @@ sub EVENT_DAMAGE_GIVEN
 {
     # Special aggro events for player pets; if they are not taunting then add their owner to any
     # mob that they attack's aggro list. If they are taunting, then give them some bonus aggro.
-    if ($npc->IsPet() && $npc->GetOwner()->IsClient()) {
-       
-        if ($npc->IsTaunting()) {
-            my $ent = $entity_list->GetMobByID($entity_id);
-            if ($ent) {
-                $ent->AddToHateList($npc->GetOwner())
-            }
-        } else {
-            my $ent = $entity_list->GetMobByID($entity_id);
-            if ($ent) {
+    # (The two branches were swapped: taunting pets put their owner on the list
+    # and pets with taunt off gained +100 hate per hit.)
+    my $owner = $npc->IsPet() ? $npc->GetOwner() : undef;
+    if ($owner && $owner->IsClient()) {
+        my $ent = $entity_list->GetMobByID($entity_id);
+        if ($ent) {
+            if ($npc->IsTaunting()) {
                 $ent->AddToHateList($npc, 100);
+            } else {
+                $ent->AddToHateList($owner);
             }
         }
     }
