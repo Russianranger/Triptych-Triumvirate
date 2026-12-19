@@ -133,3 +133,19 @@ SELECT 'F27 missing entry or different spawn point' AS `check`, e.spawngroupID, 
     OR NOT EXISTS (SELECT 1 FROM spawn2 p WHERE p.spawngroupID=e.spawngroupID AND p.zone=e.zone AND p.version=0
                    AND p.x=e.x AND p.y=e.y AND p.z=e.z)
     OR (SELECT COUNT(*) FROM spawn2 p WHERE p.spawngroupID=e.spawngroupID) <> 1;
+
+-- 2026_12_19_utenka_trial.sql
+-- VERIFY (read-only): include missing, unexpected and customized activities.
+SELECT 'Utenka missing or changed objective' AS `check`, 600272 AS taskid, i.id AS activityid,
+       a.req_activity_id, a.zones, a.npc_match_list, a.goalcount
+  FROM (SELECT 0 AS id UNION ALL SELECT 1) i
+  LEFT JOIN task_activities a ON a.taskid=600272 AND a.activityid=i.id
+ WHERE COALESCE(a.goalmethod=1 AND a.optional=0 AND a.zone_version=0 AND a.zones='394'
+       AND a.item_id_list='' AND
+       ((i.id=0 AND a.req_activity_id=-1 AND a.step=1 AND a.activitytype=2
+           AND a.npc_match_list='a_training_dummy' AND a.goalcount=10)
+        OR (i.id=1 AND a.req_activity_id=0 AND a.step=2 AND a.activitytype=4
+           AND a.npc_match_list='394015' AND a.goalcount=1)),0)=0
+ UNION ALL
+SELECT 'Utenka unexpected objective', taskid, activityid, req_activity_id, zones, npc_match_list, goalcount
+  FROM task_activities WHERE taskid=600272 AND activityid NOT IN (0,1);

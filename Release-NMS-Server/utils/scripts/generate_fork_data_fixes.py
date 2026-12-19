@@ -161,7 +161,7 @@ def render():
             tables.add(m[1])
         inc.append("\t\t{" + ",\n\t\t ".join(map(literal, writes)) + "},")
         inc.append("\t\t\"" + ",".join("'%s'" % t for t in sorted(tables)) + "\",")
-        inc.append("\t\t" + ("true" if "charm_of_lore" in name or "loping_vrald" in name else "false") + ",")
+        inc.append("\t\t" + ("true" if "charm_of_lore" in name or "loping_vrald" in name or "utenka_trial" in name else "false") + ",")
         inc.append("\t\t" + literal(verify_sql) + ",")
         inc.append("\t},")
         ver.append("-- " + name)

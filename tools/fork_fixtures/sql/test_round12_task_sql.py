@@ -105,6 +105,22 @@ check("F122: conflicting loot leaves its delivery untouched", local.execute(
 local.execute("DELETE FROM task_activities WHERE taskid=600271 AND activityid=1")
 check("F122: missing delivery reported", any(x[1:3] == (600271,1) for x in local.execute(verify)))
 
+# The numeric Lua giver retains Utenka's trial alongside its replacements.
+utenka = [(600272,0,0,1,2,10,"a_training_dummy","","55"), (600272,1,0,2,4,1,"394015","","55")]
+apply_sql, verify = parts("2026_12_19_utenka_trial.sql")
+db = trophies(utenka)
+db.executescript(apply_sql)
+check("Utenka: only the kill step opens in Crescent", db.execute(
+    "SELECT req_activity_id,zones FROM task_activities ORDER BY activityid").fetchall() == [(-1,"394"),(0,"394")])
+check("Utenka: pair verifies", not db.execute(verify).fetchall())
+local = trophies(utenka)
+local.execute("UPDATE task_activities SET goalcount=20 WHERE activityid=0")
+local.executescript(apply_sql)
+check("Utenka: local kill count preserves the entire pair",
+      local.execute("SELECT COUNT(*) FROM task_activities WHERE zones='55'").fetchone()[0] == 2)
+local.execute("DELETE FROM task_activities WHERE activityid=1")
+check("Utenka: missing return step reported", any(r[2] == 1 for r in local.execute(verify)))
+
 # F70: Terror of Illis Taberish --------------------------------------------------
 RELEASE_ILLIS = [
     (620015, 0, -1, 1, 0, 4, "", SKINWALKERS, "25|85|84|94|397|422|399|443"),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the eight fork files against an isolated December 2026 release snapshot.
+"""Run the fork files against an isolated December 2026 release snapshot.
 
 Pass the trusted, uncompressed release-peq.sql and a MariaDB 11.8+ server
 binary. Starts only bootstrap processes, never connects to an existing server.
