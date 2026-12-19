@@ -99,10 +99,13 @@ sub EVENT_SAY {
   if ($text=~/aid/i) {
     quest::say("Yes, indeed. I have been given a sight-gift from Lady Keikolin. In many artifacts I can see within them and through the eyes of those they belonged to. It allows me to create a history that will become part of this library. Should you find any artifacts in the surrounding lands, bring them to me and I shall reward you and be able to add to the [" . quest::saylink("volumes") . "] of our great library.");
     if (!lore_enrolled()) {
+      unless ($client->TrySetBucket("charm_of_lore", "1")) {
+        quest::say("I could not record your enrolment. Please try again.");
+        return;
+      }
       quest::say("Take this charm, $name. As you bring me artifacts from across the Serpent's Spine, it will grow in power.");
       quest::emote("carefully presses a warm, humming charm into your hand.");
       quest::summonfixeditem($LORE_CHARM); # Serpent Seeker's Charm of Lore
-      $client->SetBucket("charm_of_lore", 1);
     }
     elsif (!lore_has_charm()) {
       quest::say("Lost your charm, $name? Take another. The histories you have brought me are kept in my volumes, not in the charm.");
@@ -164,7 +167,18 @@ sub EVENT_ITEM {
         quest::say("I have already scribed the story of that artifact, $name. Keep it.");
         next;
       }
-      next unless plugin::check_handin(\%itemcount, $artifact => 1);
+      next unless ($itemcount{$artifact} || 0) > 0;
+      # Persist the receipt before the native hand-in can take the item.
+      # On a relog, [aid] can reconcile an interrupted task update.
+      my $receipt = join(",", sort { $a <=> $b } (keys %seen, $artifact));
+      unless ($client->TrySetBucket("charm_of_lore_artifacts", $receipt)) {
+        quest::say("I cannot record that artifact. Keep it and try again later.");
+        last;
+      }
+      unless (plugin::check_handin(\%itemcount, $artifact => 1)) {
+        $client->TrySetBucket("charm_of_lore_artifacts", join(",", sort { $a <=> $b } keys %seen));
+        last;
+      }
       $seen{$artifact} = 1;
       $added++;
       quest::say("Well done, $name! This is a treasure. Your keen eye will put another volume on the shelf of our library!");
@@ -172,7 +186,6 @@ sub EVENT_ITEM {
       $client->AddLevelBasedExp(5, 0);
     }
     if ($added) {
-      $client->SetBucket("charm_of_lore_artifacts", join(",", sort { $a <=> $b } keys %seen));
       lore_reconcile(\%seen);
       my $count = lore_count(\%seen);
       if (int($count / 5) > int($before / 5)) {
