@@ -10,6 +10,8 @@
 #include "dynamic_zone.h"
 #include "string_ids.h"
 #include "task_manager.h"
+#include "../common/task_filters.h"
+#include "../common/zone_store.h"
 #include "../common/repositories/shared_task_activity_state_repository.h"
 #include "../common/repositories/shared_task_members_repository.h"
 #include "../common/shared_tasks.h"
@@ -331,10 +333,9 @@ bool TaskManager::LoadTasks(int single_task)
 		ad->skill_list           = a.skill_list;
 		ad->skill_id             = !a.skill_list.empty() && Strings::IsNumber(a.skill_list) ? Strings::ToInt(a.skill_list) : 0; // for older clients
 		ad->spell_list           = a.spell_list;
-		ad->spell_id             = !a.skill_list.empty() && Strings::IsNumber(a.spell_list) ? Strings::ToInt(a.spell_list) : 0; // for older clients
+		ad->spell_id             = !a.spell_list.empty() && Strings::IsNumber(a.spell_list) ? Strings::ToInt(a.spell_list) : 0; // for older clients
 		ad->description_override = a.description_override;
 		ad->npc_match_list       = a.npc_match_list;
-		ad->item_id_list         = a.item_id_list;
 		ad->dz_switch_id         = a.dz_switch_id;
 		ad->goal_method          = (TaskMethodType) a.goalmethod;
 		ad->goal_count           = a.goalcount;
@@ -356,17 +357,14 @@ bool TaskManager::LoadTasks(int single_task)
 			ad->has_area = true;
 		}
 
-		// zones
-		ad->zones = a.zones;
-		auto zones = Strings::Split(
-			a.zones,
-			';'
-		);
-
-		for (auto &&e : zones) {
-			if (Strings::IsNumber(e)) {
-				ad->zone_ids.push_back(Strings::ToInt(e));
-			}
+		if (!Tasks::ParseItemFilter(a.item_id_list, ad->item_ids) ||
+			!Tasks::ParseZoneFilter(a.zones, [](const std::string &name) {
+				return ZoneID(Strings::ToLower(name));
+			}, ad->zone_ids, ad->zones)) {
+			LogError("Skipping task [{}], invalid activity [{}] filters: items [{}], zones [{}]",
+				task_id, activity_id, a.item_id_list, a.zones);
+			m_task_data.erase(task_id);
+			continue;
 		}
 
 		// store initial active element ids for select window

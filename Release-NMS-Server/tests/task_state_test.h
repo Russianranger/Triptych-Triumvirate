@@ -3,6 +3,7 @@
 #include "cppunit/cpptest.h"
 #include "../common/eqemu_logsys.h"
 #include "../common/tasks.h"
+#include "../common/task_filters.h"
 #include "../common/shared_tasks.h"
 
 #include <cstring>
@@ -12,6 +13,7 @@ class TaskStateTest: public Test::Suite
 public:
 	TaskStateTest()
 	{
+		TEST_ADD(TaskStateTest::ActivityFilters);
 		TEST_ADD(TaskStateTest::TestSequenceMode);
 		TEST_ADD(TaskStateTest::TestSteps);
 		TEST_ADD(TaskStateTest::TestStepGaps);
@@ -29,6 +31,30 @@ public:
 		TEST_ADD(TaskStateTest::TestReqActivityIDOptional);
 		TEST_ADD(TaskStateTest::TestReqActivityIDOptionalLastSteps);
 		TEST_ADD(TaskStateTest::TestSelectableRewardSelectorFlag);
+	}
+
+	void ActivityFilters()
+	{
+		ActivityInformation a{};
+		TEST_ASSERT(Tasks::ParseItemFilter("52303, 1052303|2052303", a.item_ids));
+		TEST_ASSERT(a.MatchesItem(52303) && a.MatchesItem(1052303) && a.MatchesItem(2052303));
+		TEST_ASSERT(!a.MatchesItem(5230) && !a.MatchesItem(2303));
+		TEST_ASSERT(!Tasks::ParseItemFilter("1,,3", a.item_ids));
+		TEST_ASSERT(!Tasks::ParseItemFilter("10x", a.item_ids));
+		TEST_ASSERT(!Tasks::ParseItemFilter("4294967296", a.item_ids));
+		TEST_ASSERT(Tasks::ParseItemFilter("", a.item_ids) && a.MatchesItem(5));
+		auto resolve = [](const std::string &s) { return s == "oldkithicor" ? 456u : 0u; };
+		a.zone_version = 51;
+		TEST_ASSERT(Tasks::ParseZoneFilter("oldkithicor", resolve, a.zone_ids, a.zones));
+		TEST_ASSERT(a.zones == "456" && a.CheckZone(456, 51));
+		TEST_ASSERT(!a.CheckZone(456, 61) && !a.CheckZone(455, 51));
+		TEST_ASSERT(!Tasks::ParseZoneFilter("invalid", resolve, a.zone_ids, a.zones));
+		TEST_ASSERT(!Tasks::ParseZoneFilter("404|", resolve, a.zone_ids, a.zones));
+		TEST_ASSERT(Tasks::ParseZoneFilter("", resolve, a.zone_ids, a.zones) && !a.CheckZone(456, 61));
+		a.zone_version = -1;
+		TEST_ASSERT(Tasks::ParseZoneFilter("372|374;375", resolve, a.zone_ids, a.zones));
+		TEST_ASSERT(a.zones == "372;374;375" && a.CheckZone(374, 1) && !a.CheckZone(373, 1));
+		TEST_ASSERT(Tasks::ParseZoneFilter("", resolve, a.zone_ids, a.zones) && a.CheckZone(373, 1));
 	}
 
 private:

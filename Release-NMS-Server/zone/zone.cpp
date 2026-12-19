@@ -1208,7 +1208,7 @@ bool Zone::Init(bool is_static) {
 
 	zonemap  = Map::LoadMapFile(map_name);
 	watermap = WaterMap::LoadWaterMapfile(map_name);
-	pathing  = IPathfinder::Load(map_name);
+	pathing  = IPathfinder::Load(map_name, GetInstanceVersion());
 
 	LogInfo("Loading timezone data");
 	zone_time.setEQTimeZone(content_db.GetZoneTimezone(zoneid, GetInstanceVersion()));
@@ -3494,7 +3494,7 @@ void Zone::ReloadMaps()
 {
 	zonemap  = Map::LoadMapFile(map_name);
 	watermap = WaterMap::LoadWaterMapfile(map_name);
-	pathing  = IPathfinder::Load(map_name);
+	pathing  = IPathfinder::Load(map_name, GetInstanceVersion());
 }
 
 uint32 Zone::GetTimerDuration(std::string name)

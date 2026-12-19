@@ -64,7 +64,7 @@ struct ActivityInformation {
 	TaskMethodType   goal_method;
 	int              goal_count;
 	std::string      npc_match_list; // delimited by '|' for partial name matches but also supports ids
-	std::string      item_id_list; // delimited by '|' to support multiple item ids
+	std::vector<uint32_t> item_ids; // parsed once at load, distinct from NPC match lists
 	int              dz_switch_id;
 	float            min_x;
 	float            min_y;
@@ -79,10 +79,15 @@ struct ActivityInformation {
 	uint8_t          list_group; // element group in window list (groups separated by dividers), valid values are 0-19
 	bool             has_area; // non-database field
 
+	inline bool MatchesItem(uint32_t id) const
+	{
+		return item_ids.empty() || std::find(item_ids.begin(), item_ids.end(), id) != item_ids.end();
+	}
+
 	inline bool CheckZone(int zone_id, int version) const
 	{
 		if (zone_ids.empty()) {
-			return true;
+			return zone_version == -1 || zone_version == version;
 		}
 		bool found_zone = std::any_of(zone_ids.begin(), zone_ids.end(),
 			[zone_id](int id) { return id <= 0 || id == zone_id; });
