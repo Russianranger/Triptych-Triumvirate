@@ -547,7 +547,7 @@ Rank I = idol hand-in as before (god-followers at the Bazaar keeper; agnostics: 
 
 ## Requirements
 
-- **Server:** CMake 3.12+ (4.x works), a C++17 compiler, MariaDB 10.6+ or MySQL 8.0, Perl
+- **Server:** CMake 3.12+ (4.x works), a C++20 compiler, MariaDB 10.6+ or MySQL 8.0, Perl
 - **Client add-on:** Visual Studio 2022 with the *Desktop development with C++* workload
   (build as **Win32/x86** — the client is 32-bit), 4gb patch
 

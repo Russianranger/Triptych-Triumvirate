@@ -1,5 +1,10 @@
 # TRASC Android and LAN adaptations
 
+For the [December reliability changes](RELIABILITY.md), deploy the matching
+ARM64 binaries, quests, Lua modules and plugins together. The host must
+regenerate shared memory after the database updates. Use a separate test
+profile when validating a new bundle.
+
 ### Local customizations in this fork
 
 Synced with `saltamontes5k/Triptych-Triumvirate` through
