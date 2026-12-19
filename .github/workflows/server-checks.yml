@@ -1,0 +1,40 @@
+name: Triptych server checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-and-quests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/Release-NMS-Server/maps/
+            !/Release-NMS-Client/SpellIcons/
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build libboost-dev libmariadb-dev-compat \
+            liblua5.1-0-dev lua5.1 libluajit-5.1-dev libperl-dev libdbi-perl libdbd-mysql-perl \
+            zlib1g-dev uuid-dev libssl-dev
+      - name: Build servers and run tests
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ -n "$BASE_SHA" ]]; then
+            bash tools/check_server.sh "$BASE_SHA"
+          else
+            bash tools/check_server.sh
+          fi
