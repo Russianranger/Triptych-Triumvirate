@@ -29,7 +29,7 @@ sub credit { my ($a, $n) = @_; $TASK{done}[$a] = done($a) + $n; $TASK{done}[$a] 
   unless (grep { done($_->[0]) < $_->[3] } @ROWS) { $TASK{active} = 0; $TASK{completed} = 1 } }
 
 package Client; sub new { bless {}, shift } sub CountItem { $main::INV{$_[1]} || 0 }
-sub GetBucket { exists $main::BUCKET{$_[1]} ? $main::BUCKET{$_[1]} : "" } sub SetBucket { $main::BUCKET{$_[1]} = "$_[2]" }
+sub GetBucket { exists $main::BUCKET{$_[1]} ? $main::BUCKET{$_[1]} : "" } sub TrySetBucket { return 0 if $main::FAIL_WRITE; $main::BUCKET{$_[1]} = "$_[2]"; return 1 }
 sub AddLevelBasedExp { $main::XP += $_[1] }
 package quest;
 sub say { push @main::SAID, $_[0] } sub emote { push @main::SAID, "*" . $_[0] } sub saylink { $_[0] }
@@ -82,8 +82,17 @@ $UPGRADE = 0;
 ok("the task is assigned with steps 0-18 and the group step all open", scalar(open_ids()) == 20);
 $r = trade(58716);
 ok("the second artifact first is taken and credited to its own step", $r->{took} eq '58716' && done(1) == 1 && done(0) == 0);
+our $FAIL_WRITE = 1;
+$r = trade(58715);
+ok("failed ledger insert returns the artifact", $r->{took} eq '' && $r->{back} eq '58715');
+$FAIL_WRITE = 0;
 $r = trade(58715, 58716, 58715);
 ok("the first artifact is taken, duplicates come back", $r->{took} eq '58715' && $r->{back} eq '58715,58716' && done(0) == 1);
+$FAIL_WRITE = 1;
+$r = trade(58734);
+ok("failed ledger update preserves prior receipt and returns the artifact",
+  $r->{back} eq '58734' && $BUCKET{charm_of_lore_artifacts} eq '58715,58716');
+$FAIL_WRITE = 0;
 $r = trade(58733, 58734, 58735);
 ok("the 19th, 20th and 21st artifacts: the 19th on its step, the 20th and 21st count on the group step",
    $r->{took} eq '58733,58734,58735' && done(18) == 1 && done(19) == 2);

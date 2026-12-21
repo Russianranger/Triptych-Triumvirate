@@ -644,6 +644,8 @@ SET(common_headers
     faction.h
     file.h
     features.h
+    item_cache.h
+    task_filters.h
     fixed_memory_hash_set.h
     fixed_memory_variable_hash_set.h
     global_define.h

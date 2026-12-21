@@ -2,7 +2,7 @@
 setlocal
 title NMS Server - SHARED MEMORY
 echo ==============================================
-echo   NMS Server - Shared Memory (optional)
+echo   NMS Server - Shared Memory
 echo   Loads spells, items, and other shared
 echo   data into memory for zone processes.
 echo ==============================================
@@ -29,9 +29,10 @@ if defined MYSQL_BIN (
     echo WARNING: MariaDB client tools not found on PATH
 )
 
-echo Launching shared_memory.exe ...
-start "NMS SharedMemory" /D "%BIN%" shared_memory.exe
-echo.
-echo Shared memory started. Watch the new window.
-echo.
-endlocal
+pushd "%BIN%" || exit /b 1
+echo Building and validating shared memory...
+shared_memory.exe
+set "RESULT=%ERRORLEVEL%"
+popd
+if not "%RESULT%"=="0" echo ERROR: Cache generation failed. Keep servers stopped and inspect the log.
+exit /b %RESULT%

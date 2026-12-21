@@ -19,7 +19,7 @@ rem ---- port is bound with SO_REUSEADDR, so it starts, and then it and the live
 rem ---- evict each other from world's single UCS slot roughly 18 times a second.
 rem ---- That floods every zone with UCS status changes (each one forces every client
 rem ---- to re-handshake) and takes chat down until world is restarted.
-for %%P in (loginserver.exe world.exe ucs.exe queryserv.exe eqlaunch.exe) do (
+for %%P in (loginserver.exe world.exe ucs.exe queryserv.exe eqlaunch.exe zone.exe shared_memory.exe) do (
     "%SystemRoot%\System32\tasklist.exe" /FI "IMAGENAME eq %%P" /NH 2>nul | "%SystemRoot%\System32\findstr.exe" /I /C:"%%P" >nul
     if not errorlevel 1 (
         echo ERROR: %%P is already running.
@@ -71,6 +71,19 @@ if defined MYSQL_BIN (
     echo WARNING: See logs\mariadb_tools_missing.txt
     > "%~dp0Release-NMS-Server\Build\bin\Release\logs\mariadb_tools_missing.txt" echo MariaDB client tools ^(mysqldump.exe^) were not found when start-servers.bat ran at %DATE% %TIME%. The migration updater may hang or skip its pre-migration backup. Install the MariaDB client tools or fix the MYSQL_BIN block in start-servers.bat.
 )
+
+rem ---- Use the same order as the Triptych TRASC profile. Run the CLI
+rem ---- from the installation root so it resolves the active configuration.
+pushd "%BIN%" || exit /b 1
+world.exe database:updates
+if errorlevel 1 (
+    popd
+    echo ERROR: Database update failed. Services were not started.
+    exit /b 1
+)
+popd
+call "%~dp0shared-memory.bat"
+if errorlevel 1 exit /b 1
 
 rem ---- Each service gets its own window so you can watch it, and nothing is
 rem ---- redirected: you see the live output including the boot-time failures that

@@ -3,6 +3,7 @@
 #include "cppunit/cpptest.h"
 #include "../common/eqemu_logsys.h"
 #include "../common/tasks.h"
+#include "../common/task_filters.h"
 #include "../common/shared_tasks.h"
 
 #include <cstring>
@@ -12,6 +13,8 @@ class TaskStateTest: public Test::Suite
 public:
 	TaskStateTest()
 	{
+		TEST_ADD(TaskStateTest::ActivityFilters);
+		TEST_ADD(TaskStateTest::FinaleProgress);
 		TEST_ADD(TaskStateTest::TestSequenceMode);
 		TEST_ADD(TaskStateTest::TestSteps);
 		TEST_ADD(TaskStateTest::TestStepGaps);
@@ -29,6 +32,52 @@ public:
 		TEST_ADD(TaskStateTest::TestReqActivityIDOptional);
 		TEST_ADD(TaskStateTest::TestReqActivityIDOptionalLastSteps);
 		TEST_ADD(TaskStateTest::TestSelectableRewardSelectorFlag);
+	}
+
+	void FinaleProgress()
+	{
+		TaskInformation task{};
+		int local = 0, total = 0;
+		for (int goal : {1,3,1,1,1,1,1,1,1,1,20}) {
+			task.finale.emplace_back().goal_count = goal;
+		}
+		for (auto &part : task.finale) {
+			for (int i = 0; i < part.goal_count; ++i) {
+				TEST_ASSERT(&task.CurrentObjective(19, total++, &local) == &part);
+				TEST_ASSERT(local == i);
+			}
+		}
+		TEST_ASSERT(total == 32);
+		TEST_ASSERT(task.CurrentObjective(19, total, &local).goal_count == 20 && local == 20);
+		TEST_ASSERT(&task.CurrentObjective(18, 2, &local) == &task.activity_information[18] && local == 2);
+		task.finale.resize(3);
+		task.finale[1].goal_count = 1;
+		TEST_ASSERT(&task.CurrentObjective(19, 1) == &task.finale[1]);
+		TEST_ASSERT(&task.CurrentObjective(19, 2) == &task.finale[2]);
+	}
+
+	void ActivityFilters()
+	{
+		ActivityInformation a{};
+		TEST_ASSERT(Tasks::ParseItemFilter("52303, 1052303|2052303", a.item_ids));
+		TEST_ASSERT(a.MatchesItem(52303) && a.MatchesItem(1052303) && a.MatchesItem(2052303));
+		TEST_ASSERT(!a.MatchesItem(5230) && !a.MatchesItem(2303));
+		TEST_ASSERT(!Tasks::ParseItemFilter("1,,3", a.item_ids));
+		TEST_ASSERT(!Tasks::ParseItemFilter("10x", a.item_ids));
+		TEST_ASSERT(!Tasks::ParseItemFilter("4294967296", a.item_ids));
+		TEST_ASSERT(Tasks::ParseItemFilter("", a.item_ids) && a.MatchesItem(5));
+		auto resolve = [](const std::string &s) { return s == "oldkithicor" ? 456u : 0u; };
+		a.zone_version = 51;
+		TEST_ASSERT(Tasks::ParseZoneFilter("oldkithicor", resolve, a.zone_ids, a.zones));
+		TEST_ASSERT(a.zones == "456" && a.CheckZone(456, 51));
+		TEST_ASSERT(!a.CheckZone(456, 61) && !a.CheckZone(455, 51));
+		TEST_ASSERT(!Tasks::ParseZoneFilter("invalid", resolve, a.zone_ids, a.zones));
+		TEST_ASSERT(!Tasks::ParseZoneFilter("404|", resolve, a.zone_ids, a.zones));
+		TEST_ASSERT(Tasks::ParseZoneFilter("", resolve, a.zone_ids, a.zones) && !a.CheckZone(456, 61));
+		a.zone_version = -1;
+		TEST_ASSERT(Tasks::ParseZoneFilter("372|374;375", resolve, a.zone_ids, a.zones));
+		TEST_ASSERT(a.zones == "372;374;375" && a.CheckZone(374, 1) && !a.CheckZone(373, 1));
+		TEST_ASSERT(Tasks::ParseZoneFilter("", resolve, a.zone_ids, a.zones) && a.CheckZone(373, 1));
 	}
 
 private:

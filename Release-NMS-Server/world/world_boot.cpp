@@ -244,7 +244,7 @@ bool WorldBoot::DatabaseLoadRoutines(int argc, char **argv)
 		}
 
 		DatabaseUpdate update{};
-		update.SetDatabase(&database)
+		if (!update.SetDatabase(&database)
 			->SetContentDatabase(&content_db)
 			// Boot-time migrations must never wedge the login server on the pre-migration
 			// backup: a stuck or unresolvable dump here hung the whole boot indefinitely
@@ -253,7 +253,10 @@ bool WorldBoot::DatabaseLoadRoutines(int argc, char **argv)
 			// it; run `world.exe database:updates` for the operator-driven backup path.
 			->SetFailOnDumpFailure(false)
 			->SetDumpTimeoutMinutes(10)
-			->CheckDbUpdates();
+			->CheckDbUpdates()) {
+			LogError("Database update failed. World will not start");
+			return false;
+		}
 	}
 
 	if (RuleB(Logging, WorldGMSayLogging)) {
@@ -310,7 +313,8 @@ bool WorldBoot::DatabaseLoadRoutines(int argc, char **argv)
 	}
 
 	if (!content_db.LoadItems(hotfix_name)) {
-		LogError("Error: Could not load item data. But ignoring");
+		LogError("Cannot start World without a valid item cache");
+		return false;
 	}
 
 	guild_mgr.LoadGuilds();

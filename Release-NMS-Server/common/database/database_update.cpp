@@ -14,36 +14,80 @@
 
 constexpr int BREAK_LENGTH = 70;
 
-// Fork fix (FORK_FIXES.md, "Database changes"): the guarded data repairs in
-// utils/sql/fork/, embedded by utils/scripts/generate_fork_data_fixes.py. They
-// run after the core, custom and bot migrations on every update check (world
-// boot with auto_database_updates, and `world database:updates`), so a new
-// database, an existing one and a re-imported one all get them, and so does
-// content refreshed without a version change. They take no version number, so
-// they cannot collide with an upstream migration. Each statement changes only
-// rows still in their release state, and each file's read-only check lists the
-// rows it left as found (a local change, or a conflict to settle by hand).
-static void ApplyForkDataFixes(Database *db)
+void DatabaseUpdate::BackupOnce()
 {
-	for (const auto &f: kForkDataFixes) {
-		auto r = db->QueryDatabaseMulti(f.sql);
-		if (r.ErrorNumber() != 0 && r.ErrorNumber() != 1065) {
-			LogError("Fork data fix [{}] failed ({}) [{}]", f.file, r.ErrorNumber(), r.ErrorMessage());
-			continue;
-		}
+	if (m_skip_backup || m_backup_attempted) {
+		return;
+	}
+	DatabaseDumpService dump;
+	dump.SetDumpAllTables(true);
+	dump.SetDumpWithCompression(true);
+	dump.SetDumpTimeoutMinutes(m_dump_timeout_minutes);
+	dump.SetFailOnDumpFailure(m_fail_on_dump_failure);
+	dump.DatabaseDump();
+	m_backup_attempted = true;
+}
 
-		auto v = db->QueryDatabase(f.verify);
-		if (!v.Success()) {
-			LogError("Fork data fix [{}] check failed [{}]", f.file, v.ErrorMessage());
-			continue;
+// A content refresh can regress a task without touching db_version. Run this
+// even on the up-to-date path. Never reconnect in the middle of a repair.
+bool DatabaseUpdate::ApplyForkDataFixes()
+{
+	auto *db = m_database;
+	size_t warnings = 0;
+	for (const auto &f : kForkDataFixes) {
+		auto pending = db->QueryDatabase(f.verify);
+		if (!pending.Success()) {
+			LogError("Fork check [{}] failed [{}]", f.file, pending.ErrorMessage());
+			return false;
 		}
-
-		if (v.RowCount() == 0) {
+		if (!pending.RowCount()) {
 			LogInfo("Fork data fix [{}] in place", f.file);
 			continue;
 		}
-
-		LogWarning("Fork data fix [{}] left [{}] row(s) as found, see the notes in that file", f.file, v.RowCount());
+		auto engines = db->QueryDatabase(fmt::format(
+			"SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() "
+			"AND table_name IN ({}) AND COALESCE(engine,'') <> 'InnoDB'", f.tables));
+		if (!engines.Success() || engines.RowCount()) {
+			LogError("Cannot safely apply [{}]. Check transactional tables [{}] and permissions", f.file, f.tables);
+			return false;
+		}
+		// A manual update must also protect a profile whose version is current.
+		// TRASC supplies its own backup with --skip-backup. Do not invoke a
+		// dump on every automatic boot for optional or customized content.
+		if (m_fail_on_dump_failure) {
+			BackupOnce();
+		}
+		if (!db->TransactionBeginStrict().Success()) {
+			LogError("Cannot start fork repair [{}]", f.file);
+			return false;
+		}
+		uint64 changed = 0;
+		for (const auto &sql : f.statements) {
+			auto result = db->QueryDatabase(sql);
+			if (!result.Success()) {
+				db->TransactionRollbackStrict();
+				LogError("Rolled back fork data fix [{}] [{}]", f.file, result.ErrorMessage());
+				return false;
+			}
+			changed += result.RowsAffected();
+		}
+		auto v = db->QueryDatabase(f.verify);
+		if (!v.Success() || (changed && v.RowCount() && f.coupled)) {
+			db->TransactionRollbackStrict();
+			LogError("Rolled back [{}] after verification failure. Remaining rows [{}] [{}]",
+				f.file, v.RowCount(), v.ErrorMessage());
+			return false;
+		}
+		if (!db->TransactionCommitStrict().Success()) {
+			LogError("Commit failed for [{}]. Verify the database before retrying", f.file);
+			return false;
+		}
+		if (!v.RowCount()) {
+			LogInfo("Fork data fix [{}] verified, changed [{}] rows", f.file, changed);
+			continue;
+		}
+		++warnings;
+		LogWarning("Fork data fix [{}] skipped missing or customized content, [{}] unresolved rows", f.file, v.RowCount());
 		for (auto row = v.begin(); row != v.end(); ++row) {
 			std::vector<std::string> columns;
 			for (uint32 i = 0; i < v.ColumnCount(); ++i) {
@@ -52,6 +96,8 @@ static void ApplyForkDataFixes(Database *db)
 			LogWarning("  {}", Strings::Join(columns, " | "));
 		}
 	}
+	LogInfo("Checked [{}] fork data fixes. Files with exceptions [{}]", kForkDataFixes.size(), warnings);
+	return true;
 }
 
 DatabaseVersion DatabaseUpdate::GetDatabaseVersions()
@@ -85,15 +131,15 @@ DatabaseVersion DatabaseUpdate::GetBinaryDatabaseVersions()
 constexpr int LOOK_BACK_AMOUNT = 10;
 
 // this check will take action
-void DatabaseUpdate::CheckDbUpdates()
+bool DatabaseUpdate::CheckDbUpdates()
 {
+	m_backup_attempted = false;
 	InjectCustomVersionColumn();
 	InjectBotsVersionColumn();
 	auto v = GetDatabaseVersions();
 	auto b = GetBinaryDatabaseVersions();
 	if (CheckVersionsUpToDate(v, b)) {
-		ApplyForkDataFixes(m_database); // fork fix: see ApplyForkDataFixes
-		return;
+		return ApplyForkDataFixes();
 	}
 
 	if (UpdateManifest(manifest_entries, v.server_database_version, b.server_database_version)) {
@@ -102,7 +148,9 @@ void DatabaseUpdate::CheckDbUpdates()
 			b.server_database_version,
 			v.server_database_version
 		);
-		m_database->QueryDatabase(fmt::format("UPDATE `db_version` SET `version` = {}", b.server_database_version));
+		if (!m_database->QueryDatabase(fmt::format("UPDATE `db_version` SET `version` = {}", b.server_database_version)).Success()) {
+			return false;
+		}
 	}
 
 	if (UpdateManifest(manifest_entries_custom, v.custom_database_version, b.custom_database_version)) {
@@ -111,7 +159,9 @@ void DatabaseUpdate::CheckDbUpdates()
 			b.custom_database_version,
 			v.custom_database_version
 		);
-		m_database->QueryDatabase(fmt::format("UPDATE `db_version` SET `custom_version` = {}", b.custom_database_version));
+		if (!m_database->QueryDatabase(fmt::format("UPDATE `db_version` SET `custom_version` = {}", b.custom_database_version)).Success()) {
+			return false;
+		}
 	}
 
 	if (b.bots_database_version > 0) {
@@ -121,16 +171,18 @@ void DatabaseUpdate::CheckDbUpdates()
 				b.bots_database_version,
 				v.bots_database_version
 			);
-			m_database->QueryDatabase(
+			if (!m_database->QueryDatabase(
 				fmt::format(
 					"UPDATE `db_version` SET `bots_version` = {}",
 					b.bots_database_version
 				)
-			);
+			).Success()) {
+				return false;
+			}
 		}
 	}
 
-	ApplyForkDataFixes(m_database); // fork fix: see ApplyForkDataFixes
+	return ApplyForkDataFixes();
 }
 
 std::string DatabaseUpdate::GetQueryResult(const ManifestEntry& e)
@@ -237,12 +289,7 @@ bool DatabaseUpdate::UpdateManifest(
 		else if (!missing_migrations.empty()) {
 			LogInfo("Automatically backing up database before applying updates");
 			LogInfo("{}", Strings::Repeat("-", BREAK_LENGTH));
-			auto s = DatabaseDumpService();
-			s.SetDumpAllTables(true);
-			s.SetDumpWithCompression(true);
-			s.SetDumpTimeoutMinutes(m_dump_timeout_minutes);
-			s.SetFailOnDumpFailure(m_fail_on_dump_failure);
-			s.DatabaseDump();
+			BackupOnce();
 			LogInfo("{}", Strings::Repeat("-", BREAK_LENGTH));
 		}
 

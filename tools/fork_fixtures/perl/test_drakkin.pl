@@ -27,7 +27,13 @@ package plugin;
 sub check_handin { my ($h, %req) = @_; for my $id (keys %req) { return 0 unless ($h->{$id} || 0) >= $req{$id} } for my $id (keys %req) { $h->{$id} -= $req{$id}; delete $h->{$id} if $h->{$id} <= 0 } return 1 }
 sub return_items {}
 package main;
+my $plugin = do { local $/; open my $fh, '<', "$QUESTS/../Release-NMS-Plugins/drakkin_breath.pl" or die $!; <$fh> };
+eval "package plugin; $plugin" or die $@;
 my %NPC = (
+  Atathus => { file => 'crescent/#Atathus_the_Red_Lord.pl', heritage => 0, t14 => 600260, t15 => 600261 },
+  Venesh => { file => 'crescent/#Venesh_the_Greenblood.pl', heritage => 3, t14 => 600266, t15 => 600267 },
+  Mysaphar => { file => 'crescent/#Mysaphar,_Seeker_of_All.pl', heritage => 4, t14 => 600268, t15 => 600269 },
+  Keikolin => { file => 'crescent/#Keikolin_the_Enlightened.pl', heritage => 5, t14 => 600270, t15 => 600271 },
   Draton => { file => 'crescent/#Draton-ra,_Master_of_the_Void.pl', heritage => 1, t14 => 600262, t15 => 600263 },
   Oshvir => { file => 'crescent/#Osh-vir_the_Windspirit.pl', heritage => 2, t14 => 600264, t15 => 600265 },
 );
@@ -43,10 +49,10 @@ sub trade { my ($pkg, $c, $item) = @_; @SAID = (); $C = $c;
   my $t = $c->{tasks}{$task_for{$item}};
   my $tdc = 0; if ($t && $t->{looted} && !$t->{complete}) { $t->{complete} = 1; $tdc = 1 }   # native delivery before EVENT_ITEM
   no strict 'refs';
-  ${"${pkg}::client"} = $c; %{"${pkg}::itemcount"} = ($item => 1);
+  ${"${pkg}::client"} = $c; %{"${pkg}::itemcount"} = ($item => 1, 999 => 1);
   (${"${pkg}::item1_inst"}, ${"${pkg}::item2_inst"}, ${"${pkg}::item3_inst"}, ${"${pkg}::item4_inst"}) = (QuestItem->new(id => $item, tdc => $tdc), 0, 0, 0);
   &{"${pkg}::EVENT_ITEM"}();
-  return { kept => (${"${pkg}::itemcount"}{$item} || 0), said => join(' | ', @SAID) } }
+  return { spare => ${"${pkg}::itemcount"}{999}, kept => (${"${pkg}::itemcount"}{$item} || 0), said => join(' | ', @SAID) } }
 
 for my $pkg (sort keys %NPC) {
   my $h = $NPC{$pkg}{heritage};
@@ -64,7 +70,13 @@ for my $pkg (sort keys %NPC) {
   $r = trade($pkg, $c, 64104);
   ok("$pkg: rank 14 -> 15 with the credited head", $r->{kept} == 0 && $c->{rank} == 15 && $c->{granted} == 2);
 
-  my $other = Client->new(heritage => 3 - $h, level => 75, rank => 13);
+  ok("$pkg: unrelated trade slot is returned", $r->{spare} == 1);
+  my $young = Client->new(heritage => $h, level => 69, rank => 13);
+  $young->{tasks}{$NPC{$pkg}{t14}} = { looted => 1, complete => 0 };
+  my $denied = trade($pkg, $young, 64103);
+  ok("$pkg: under-level trophy returned", $denied->{kept} == 1 && $young->{rank} == 13);
+
+  my $other = Client->new(heritage => ($h + 1) % 6, level => 75, rank => 13);
   $other->{tasks}{$NPC{$pkg}{t14}} = { looted => 1, complete => 0 };
   $r = trade($pkg, $other, 64103);
   ok("$pkg: wrong heritage: the skull comes back, no rank", $r->{kept} == 1 && $other->{rank} == 13);
@@ -80,6 +92,7 @@ for my $pkg (sort keys %NPC) {
   $r = trade($pkg, $unlucky, 64103);
   ok("$pkg: a refused grant does not report success", $unlucky->{rank} == 13 && $r->{said} !~ /You have improved/ && $r->{said} =~ /receive/);
   $FAIL_GRANT = 0;
+  $unlucky = Client->new(%$unlucky); # relog with completed task and prior rank
   my $said = say_($pkg, $unlucky, "receive");
   ok("$pkg: [receive] then grants rank 14 from the completed task", $unlucky->{rank} == 14 && $said =~ /rank 14/);
   say_($pkg, $unlucky, "receive");

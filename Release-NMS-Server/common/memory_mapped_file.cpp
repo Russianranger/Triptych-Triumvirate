@@ -17,205 +17,135 @@
 */
 
 #include "memory_mapped_file.h"
+#include "eqemu_exception.h"
+#include <cerrno>
+#include <cstring>
+#include <filesystem>
+#include <limits>
 #ifdef _WINDOWS
 #include <windows.h>
 #else
-#include <sys/types.h>
 #include <sys/mman.h>
-#include <err.h>
+#include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
-#include <string.h>
-#include <stdio.h>
 #endif
-#include "eqemu_exception.h"
-#ifdef FREEBSD
-#include <sys/stat.h>
-#endif
-
-#include <filesystem>
-namespace fs = std::filesystem;
 
 namespace EQ {
-
+	// Own every resource even if a later step of construction throws. Named
+	// files already share pages. An additional named mapping could accidentally
+	// attach to an earlier generation of the file.
 	struct MemoryMappedFile::Implementation {
+		void *view = nullptr;
+		size_t length = 0;
 #ifdef _WINDOWS
-		HANDLE mapped_object_;
+		HANDLE file = INVALID_HANDLE_VALUE;
+		HANDLE mapping = nullptr;
+		~Implementation() {
+			if (view) UnmapViewOfFile(view);
+			if (mapping) CloseHandle(mapping);
+			if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+		}
 #else
-		int fd_;
+		int fd = -1;
+		~Implementation() {
+			if (view && view != MAP_FAILED) munmap(view, length);
+			if (fd >= 0) close(fd);
+		}
 #endif
 	};
 
 	MemoryMappedFile::MemoryMappedFile(std::string filename, uint32 size)
-		: filename_(filename), size_(size) {
-		imp_ = new Implementation;
-
-#ifdef _WINDOWS
-		DWORD total_size = size + sizeof(shared_memory_struct);
-		HANDLE file = CreateFile(filename.c_str(),
-			GENERIC_READ | GENERIC_WRITE,
-			FILE_SHARE_READ | FILE_SHARE_WRITE,
-			nullptr,
-			OPEN_ALWAYS,
-			0,
-			nullptr);
-
-		if(file == INVALID_HANDLE_VALUE) {
-			EQ_EXCEPT("Shared Memory", "Could not open a file for this shared memory segment.");
-		}
-
-		imp_->mapped_object_ = CreateFileMapping(file,
-			nullptr,
-			PAGE_READWRITE,
-			0,
-			total_size,
-			filename.c_str());
-
-		if(!imp_->mapped_object_) {
-			EQ_EXCEPT("Shared Memory", "Could not create a file mapping for this shared memory file.");
-		}
-
-		memory_ = reinterpret_cast<shared_memory_struct*>(MapViewOfFile(imp_->mapped_object_,
-			FILE_MAP_ALL_ACCESS,
-			0,
-			0,
-			total_size));
-
-		if(!memory_) {
-			EQ_EXCEPT("Shared Memory", "Could not map a view of the shared memory file.");
-		}
-
-#else
-		size_t total_size = size + sizeof(shared_memory_struct);
-		imp_->fd_ = open(filename.c_str(), O_RDWR | O_CREAT, S_IRUSR | S_IWUSR);
-		if(imp_->fd_ == -1) {
-			EQ_EXCEPT("Shared Memory", "Could not open a file for this shared memory segment.");
-		}
-
-		if(ftruncate(imp_->fd_, total_size) == -1) {
-			EQ_EXCEPT("Shared Memory", "Could not set file size for this shared memory segment.");
-		}
-
-		memory_ = reinterpret_cast<shared_memory_struct*>(
-			mmap(nullptr, total_size, PROT_READ | PROT_WRITE, MAP_FILE | MAP_SHARED, imp_->fd_, 0));
-
-		if(memory_ == MAP_FAILED) {
-			EQ_EXCEPT("Shared Memory", "Could not create a file mapping for this shared memory file.");
-		}
-#endif
-	}
+		: MemoryMappedFile(std::move(filename), size, true) {}
 
 	MemoryMappedFile::MemoryMappedFile(std::string filename)
-		: filename_(filename) {
-		imp_ = new Implementation;
+		: MemoryMappedFile(std::move(filename), 0, false) {}
 
-		//get existing size
-		FILE *f = fopen(filename.c_str(), "rb");
-		if(!f) {
-			EQ_EXCEPT("Shared Memory", "Could not open the file to find the existing file size.");
+	MemoryMappedFile::MemoryMappedFile(std::string filename, uint32 size, bool create)
+		: filename_(std::move(filename)), imp_(std::make_unique<Implementation>())
+	{
+		uint64 length = uint64(size) + HeaderSize();
+		const auto limit = (std::numeric_limits<uint32>::max)();
+		if (length > limit) {
+			EQ_EXCEPT("Shared Memory", "Shared memory segment exceeds the file format limit");
 		}
-
-		// ftell's long is 32-bit on Windows: on a segment larger than 2 GiB it
-		// returns -1, and the cast below then yields 0xFFFFFFFF, so the file
-		// mapping was created at the 4 GiB ceiling. The item segment is ~3.2 GiB
-		// (its size is sizeof(ItemData) * 0xFFFFFFF mod 2^32), which meant the
-		// first zone to open it silently padded the file from 3.2 GiB to
-		// 4 GiB - the tail was never written, so the valid data length stayed at
-		// 3.2 GiB. Read the size with 64-bit positioning and reject anything the
-		// uint32 segment arithmetic cannot represent.
 #ifdef _WINDOWS
-		fseek(f, 0, SEEK_END);
-		const long long file_size = _ftelli64(f);
+		imp_->file = CreateFileW(std::filesystem::path(filename_).c_str(), GENERIC_READ | GENERIC_WRITE,
+			FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, create ? CREATE_ALWAYS : OPEN_EXISTING, 0, nullptr);
+		if (imp_->file == INVALID_HANDLE_VALUE) {
+			EQ_EXCEPT("Shared Memory", "Cannot open " + filename_);
+		}
+		if (!create) {
+			LARGE_INTEGER bytes{};
+			if (!GetFileSizeEx(imp_->file, &bytes)) {
+				EQ_EXCEPT("Shared Memory", "Cannot size " + filename_);
+			}
+			length = bytes.QuadPart;
+		}
 #else
-		fseeko(f, 0, SEEK_END);
-		const long long file_size = static_cast<long long>(ftello(f));
+		imp_->fd = open(filename_.c_str(), O_RDWR | (create ? O_CREAT : 0), S_IRUSR | S_IWUSR);
+		if (imp_->fd < 0) {
+			EQ_EXCEPT("Shared Memory", "Cannot open " + filename_);
+		}
+		if (create) {
+			if (ftruncate(imp_->fd, length) != 0) {
+				EQ_EXCEPT("Shared Memory", "Cannot resize " + filename_);
+			}
+#ifdef __linux__
+			// Reserve blocks before touching mmap pages. A sparse file that runs
+			// out of space during memset could kill the process with SIGBUS.
+			const int error = posix_fallocate(imp_->fd, 0, length);
+			if (error && error != EOPNOTSUPP && error != ENOSYS && error != EINVAL) {
+				EQ_EXCEPT("Shared Memory", "Cannot allocate " + filename_ + ": " + std::strerror(error));
+			}
 #endif
-		fclose(f);
-
-		if (file_size < static_cast<long long>(sizeof(shared_memory_struct))) {
-			EQ_EXCEPT("Shared Memory", "Shared memory file is smaller than its header.");
-		}
-
-		if (file_size > 0xFFFFFFFFLL) {
-			EQ_EXCEPT("Shared Memory", "Shared memory file is larger than 4 GiB.");
-		}
-
-		const uint32 size = static_cast<uint32>(file_size) - sizeof(shared_memory_struct);
-		size_ = size;
-
-#ifdef _WINDOWS
-		DWORD total_size = size + sizeof(shared_memory_struct);
-		HANDLE file = CreateFile(filename.c_str(),
-			GENERIC_READ | GENERIC_WRITE,
-			FILE_SHARE_READ | FILE_SHARE_WRITE,
-			nullptr,
-			OPEN_ALWAYS,
-			0,
-			nullptr);
-
-		if(file == INVALID_HANDLE_VALUE) {
-			EQ_EXCEPT("Shared Memory", "Could not open a file for this shared memory segment.");
-		}
-
-		imp_->mapped_object_ = CreateFileMapping(file,
-			nullptr,
-			PAGE_READWRITE,
-			0,
-			total_size,
-			filename.c_str());
-
-		if(!imp_->mapped_object_) {
-			EQ_EXCEPT("Shared Memory", "Could not create a file mapping for this shared memory file.");
-		}
-
-		memory_ = reinterpret_cast<shared_memory_struct*>(MapViewOfFile(imp_->mapped_object_,
-			FILE_MAP_ALL_ACCESS,
-			0,
-			0,
-			total_size));
-
-		if(!memory_) {
-			EQ_EXCEPT("Shared Memory", "Could not map a view of the shared memory file.");
-		}
-
-#else
-		size_t total_size = size + sizeof(shared_memory_struct);
-		imp_->fd_ = open(filename.c_str(), O_RDWR | O_CREAT, S_IRUSR | S_IWUSR);
-		if(imp_->fd_ == -1) {
-			EQ_EXCEPT("Shared Memory", "Could not open a file for this shared memory segment.");
-		}
-
-		if(ftruncate(imp_->fd_, total_size) == -1) {
-			EQ_EXCEPT("Shared Memory", "Could not set file size for this shared memory segment.");
-		}
-
-		memory_ = reinterpret_cast<shared_memory_struct*>(
-			mmap(nullptr, total_size, PROT_READ | PROT_WRITE, MAP_FILE | MAP_SHARED, imp_->fd_, 0));
-
-		if(memory_ == MAP_FAILED) {
-			EQ_EXCEPT("Shared Memory", "Could not create a file mapping for this shared memory file.");
+		} else {
+			struct stat info{};
+			if (fstat(imp_->fd, &info)) {
+				EQ_EXCEPT("Shared Memory", "Cannot size " + filename_);
+			}
+			length = info.st_size;
 		}
 #endif
+		if (length < HeaderSize() || length > limit) {
+			EQ_EXCEPT("Shared Memory", "Invalid shared memory length for " + filename_);
+		}
+		imp_->length = static_cast<size_t>(length);
+		size_ = static_cast<uint32>(length - HeaderSize());
+#ifdef _WINDOWS
+		imp_->mapping = CreateFileMappingW(imp_->file, nullptr, PAGE_READWRITE, 0, static_cast<DWORD>(length), nullptr);
+		if (!imp_->mapping) {
+			EQ_EXCEPT("Shared Memory", "Cannot create mapping for " + filename_);
+		}
+		imp_->view = MapViewOfFile(imp_->mapping, FILE_MAP_ALL_ACCESS, 0, 0, imp_->length);
+		if (!imp_->view) {
+#else
+		imp_->view = mmap(nullptr, imp_->length, PROT_READ | PROT_WRITE, MAP_SHARED, imp_->fd, 0);
+		if (imp_->view == MAP_FAILED) {
+#endif
+			EQ_EXCEPT("Shared Memory", "Cannot map " + filename_);
+		}
+		memory_ = static_cast<shared_memory_struct *>(imp_->view);
+		if (!create && memory_->size > size_) {
+			EQ_EXCEPT("Shared Memory", "Truncated shared memory file " + filename_);
+		}
 	}
 
-	MemoryMappedFile::~MemoryMappedFile() {
+	MemoryMappedFile::~MemoryMappedFile() = default;
+
+	void MemoryMappedFile::Flush()
+	{
 #ifdef _WINDOWS
-		if(imp_->mapped_object_) {
-			CloseHandle(imp_->mapped_object_);
-		}
+		if (!FlushViewOfFile(memory_, imp_->length) || !FlushFileBuffers(imp_->file)) {
 #else
-		if(memory_) {
-			size_t total_size = size_ + sizeof(shared_memory_struct);
-			munmap(reinterpret_cast<void*>(memory_), total_size);
-			close(imp_->fd_);
-		}
+		if (msync(memory_, imp_->length, MS_SYNC) || fsync(imp_->fd)) {
 #endif
-		delete imp_;
+			EQ_EXCEPT("Shared Memory", "Cannot flush " + filename_);
+		}
 	}
 
 	void MemoryMappedFile::ZeroFile() {
-		memset(reinterpret_cast<void*>(memory_), 0, sizeof(shared_memory_struct));
-		memset(memory_->data, 0, size_);
+		std::memset(memory_, 0, imp_->length);
 		memory_->size = size_;
 	}
-} // EQEmu
+}

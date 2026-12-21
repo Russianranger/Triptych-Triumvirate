@@ -315,8 +315,13 @@ It contains **no player data** — it is a fresh world.
 **4. Build and run the server.** Binaries are **not shipped** — build from source (see
 **Building** below); they land in `Build\bin\Release\`. Copy
 `eqemu_config.json.example` and `login.json.example` to their real names and set your DB
-credentials (both already point at `release_peq`), then start `world.exe` (or use the included
-`start-servers.bat`). The release database has **no accounts** — the loginserver creates yours
+credentials (both already point at `release_peq`), install the quests and plugins from step 5, then run
+`start-servers.bat` with services stopped. It waits for `world.exe database:updates`
+and `shared_memory.exe` to finish before starting services. On Linux, run
+`world database:updates` and `shared_memory` in the runtime directory before starting
+World and zones. Rebuild shared memory after restoring or changing a profile, installing
+new binaries, or updating item data, even if the number of items did not change.
+If generation fails, correct the logged error before restarting. The release database has **no accounts** — the loginserver creates yours
 on first login. To go GM after that:
 
 ```
@@ -542,7 +547,7 @@ Rank I = idol hand-in as before (god-followers at the Bazaar keeper; agnostics: 
 
 ## Requirements
 
-- **Server:** CMake 3.12+ (4.x works), a C++17 compiler, MariaDB 10.6+ or MySQL 8.0, Perl
+- **Server:** CMake 3.12+ (4.x works), a C++20 compiler, MariaDB 10.6+ or MySQL 8.0, Perl
 - **Client add-on:** Visual Studio 2022 with the *Desktop development with C++* workload
   (build as **Win32/x86** — the client is 32-bit), 4gb patch
 

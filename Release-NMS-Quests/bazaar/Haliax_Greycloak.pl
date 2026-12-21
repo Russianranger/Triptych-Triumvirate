@@ -21,11 +21,24 @@ my %CLASS_NAMES    = (
     16 => 'Berserker',
 );
 
+sub _finish_renunciation {
+    my ($repair) = @_;
+    return 0 unless $client->can("RenounceTomeless") && $client->RenounceTomeless($repair);
+    quest::removetitle(416);
+    quest::removetitle(417);
+    return 0 if quest::checktitle(416) || quest::checktitle(417) || !quest::checktitle(418);
+    $client->RemoveAllAppearanceEffects() if $client->can('RemoveAllAppearanceEffects');
+    return 1;
+}
+
 sub EVENT_SAY {
     my $char_id = $client->CharacterID();
     my $is_tomeless = quest::get_data("tomeless_" . $char_id) ? 1 : 0;
 
     if ($text =~ /hail/i) {
+        if (!$is_tomeless && quest::checktitle(418) && (quest::checktitle(416) || quest::checktitle(417))) {
+            _finish_renunciation(1);
+        }
         my $credits_link   = quest::saylink("my credits", 1, "my credits");
         my $recycle_link   = quest::saylink("recycle", 1, "recycle");
         my $downgrade_link = quest::saylink("downgrade", 1, "downgrade");
@@ -174,16 +187,10 @@ sub EVENT_POPUPRESPONSE {
             return;
         }
 
-        $client->TakeMoneyFromPP($cost_copper, 1);
-        quest::delete_data("tomeless_" . $char_id);
-
-        # Remove appearance effects (guarded: not in all server builds)
-        $client->RemoveAllAppearanceEffects() if $client->can('RemoveAllAppearanceEffects');
-
-        # Revoke Tomeless titles, grant Renouncer title
-        quest::disabletitle(416) if defined &quest::disabletitle;
-        quest::disabletitle(417) if defined &quest::disabletitle;
-        quest::enabletitle(418);
+        unless (_finish_renunciation(0)) {
+            plugin::Whisper("I could not confirm the change. Please check your vow and titles before trying again.");
+            return;
+        }
 
         plugin::Whisper("Your vow has been released, $name. The path of tomes is open to you once more.");
         $client->Message(15, "You have renounced The Tomeless for 100,000 platinum. Your Tomeless titles have been revoked. The training system is available again.");

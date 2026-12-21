@@ -49,9 +49,9 @@ UPDATE `items`
      OR (`id` = 87292 AND `scriptfileid` = 32767)
      OR (`id` = 88283 AND `scriptfileid` = 23544));
 
--- VERIFY (read-only): listed items that still have a script id (a local
--- mapping kept on purpose, or one to check by hand).
-SELECT 'F133 item script id kept' AS `check`, `id`, `Name`, `scriptfileid`, `charmfile`
-  FROM `items`
- WHERE `scriptfileid` <> 0
-   AND `id` IN (37950, 37951, 37952, 37953, 87185, 87292, 88283);
+-- VERIFY (read-only): include absent targets.
+SELECT 'F133 missing item or local mapping' AS `check`, e.id, i.Name, i.scriptfileid, i.charmfile
+  FROM (SELECT 37950 AS id UNION ALL SELECT 37951 UNION ALL SELECT 37952 UNION ALL SELECT 37953
+        UNION ALL SELECT 87185 UNION ALL SELECT 87292 UNION ALL SELECT 88283) e
+  LEFT JOIN items i ON i.id=e.id
+ WHERE i.id IS NULL OR i.scriptfileid <> 0 OR COALESCE(i.charmfile,'') <> '';

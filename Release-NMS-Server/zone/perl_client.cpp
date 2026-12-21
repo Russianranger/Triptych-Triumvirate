@@ -586,6 +586,56 @@ int Perl_Client_GetFace(Client* self) // @categories Account and Character, Stat
 	return self->GetFace();
 }
 
+// Haliax's one paid transition must commit with currency and both title sets.
+// Repair mode never charges and requires a durable 418 with no active vow.
+bool Perl_Client_RenounceTomeless(Client* self, bool repair)
+{
+	const auto id = self->CharacterID();
+	constexpr uint64 price = 100000000;
+	if (!id || (!repair && self->GetCarriedMoney() < price)) return false;
+	auto engines = database.QueryDatabase(
+		"SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND ENGINE='InnoDB' "
+		"AND TABLE_NAME IN ('character_currency','data_buckets','player_titlesets')");
+	if (!engines.Success() || engines.RowCount() != 3 || !database.TransactionBeginStrict().Success()) return false;
+
+	auto &pp = self->GetPP();
+	const auto platinum = pp.platinum, gold = pp.gold, silver = pp.silver, copper = pp.copper;
+	auto abort_change = [&]() {
+		database.TransactionRollbackStrict();
+		pp.platinum = platinum;
+		pp.gold = gold;
+		pp.silver = silver;
+		pp.copper = copper;
+		self->RecalcWeight();
+		return false;
+	};
+
+	const auto key = fmt::format("tomeless_{}", id);
+	auto vow = database.QueryDatabase(fmt::format(
+		"SELECT `value` FROM data_buckets WHERE {} `key`='{}' FOR UPDATE",
+		DataBucket::GetScopedDbFilters(DataBucketKey{}), key));
+	if (!vow.Success() || vow.RowCount() != (repair ? 0 : 1)) return abort_change();
+	auto titles = database.QueryDatabase(fmt::format(
+		"SELECT id FROM player_titlesets WHERE char_id={} AND title_set=418 FOR UPDATE", id));
+	if (!titles.Success() || (repair && !titles.RowCount())) return abort_change();
+	if (!repair) {
+		auto row = vow.begin();
+		if (!row[0] || std::string(row[0]) != "1" ||
+			!self->TakeMoneyFromPP(price, false) || database.TransactionStrictFailed() ||
+			!DataBucket::DeleteData(key)) return abort_change();
+		if (!titles.RowCount() && !database.QueryDatabase(fmt::format(
+			"INSERT INTO player_titlesets (char_id, title_set) VALUES ({},418)", id)).Success()) return abort_change();
+	}
+	if (!database.QueryDatabase(fmt::format(
+		"DELETE FROM player_titlesets WHERE char_id={} AND title_set IN (416,417)", id)).Success() ||
+		!database.TransactionCommitStrict().Success()) return abort_change();
+
+	if (!repair) self->SendMoneyUpdate();
+	self->EnableTitle(418, false);
+	// The quest removes the two now-retired titles from the live profile.
+	return true;
+}
+
 bool Perl_Client_TakeMoneyFromPP(Client* self, uint64 copper) // @categories Currency and Points
 {
 	return self->TakeMoneyFromPP(copper);
@@ -4085,6 +4135,7 @@ void perl_register_client()
 	package.add("GetBotRequiredLevel", (int(*)(Client*, uint8))&Perl_Client_GetBotRequiredLevel);
 	package.add("GetBotSpawnLimit", (int(*)(Client*))&Perl_Client_GetBotSpawnLimit);
 	package.add("GetBotSpawnLimit", (int(*)(Client*, uint8))&Perl_Client_GetBotSpawnLimit);
+	package.add("RenounceTomeless", &Perl_Client_RenounceTomeless);
 	package.add("GetCarriedMoney", &Perl_Client_GetCarriedMoney);
 	package.add("GetCarriedPlatinum", &Perl_Client_GetCarriedPlatinum);
 	package.add("GetCharacterFactionLevel", &Perl_Client_GetCharacterFactionLevel);

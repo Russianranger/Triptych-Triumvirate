@@ -26,13 +26,11 @@ my @rank_proving = (
     ['blightfire wanderers', 16],
 );
 
-# Trophies for the last two ranks: item => [task, rank, level, name, message]
-my %TROPHY = (
-  64103 => [600262, 14, 70, "Skull of Velosk", "You have improved Breath of Draton`ra 14 at a cost of 0 ability points. You receive the ability Breath of Draton`ra (level 14)."],
-  64104 => [600263, 15, 75, "Head of Kellet", "You have improved Breath of Draton`ra 15 at a cost of 0 ability points. You receive the ability Breath of Draton`ra (level 15). The void keeps what it loves, my child. Go."],
-);
-my %TROPHY_TASK  = map { $TROPHY{$_}[1] => $TROPHY{$_}[0] } keys %TROPHY;
-my %TROPHY_LEVEL = map { $TROPHY{$_}[1] => $TROPHY{$_}[2] } keys %TROPHY;
+my $line = {
+  heritage => 1, first => 20013, aa => 591, xiv => 600262,
+  14 => "You have improved Breath of Draton`ra 14 at a cost of 0 ability points. You receive the ability Breath of Draton`ra (level 14).",
+  15 => "You have improved Breath of Draton`ra 15 at a cost of 0 ability points. You receive the ability Breath of Draton`ra (level 15). The void keeps what it loves, my child. Go.",
+};
 
 sub EVENT_SAY {
   my $aa = $client->GetAA(20013);
@@ -40,6 +38,9 @@ sub EVENT_SAY {
   if ($text=~/hail/i) {
     if ($client->GetDrakkinHeritage() != 1) {
       quest::say("The void keeps its own counsel, little one. You are not of my blood. Begone.");
+    }
+    elsif (($next == 14 || $next == 15) && quest::istaskcompleted($line->{xiv} + $next - 14)) {
+      quest::say("Your trial is complete. Ask to [receive] the breath.");
     }
     elsif ($aa >= 13) {
       if (quest::istaskactive(600262) || quest::istaskactive(600263)
@@ -69,7 +70,7 @@ sub EVENT_SAY {
       quest::say("You are wise to address me formally, my child of shadow. Do you wish to [prove] the blood of the void?");
     }
   }
-  if ($text=~/prove/i) {
+  if ($text=~/prove/i && $client->GetDrakkinHeritage() == 1) {
     my $aa = $client->GetAA(20013);
     my $next = $aa + 1;
     if ($next <= 13 && $client->GetLevel() >= 5 * $next && !quest::istaskactive(600499 + $next) && !quest::istaskcompleted(600499 + $next)) {
@@ -77,82 +78,24 @@ sub EVENT_SAY {
       quest::assigntask(600499 + $next);
     }
   }
-  if ($text=~/receive/i && $client->GetDrakkinHeritage() == 1) {
-    my $aa = $client->GetAA(20013);
-    my $next = $aa + 1;
-    # Ranks 1-13 come from the proving tasks. Ranks 14 and 15 come from the
-    # trophy tasks; when a trophy's delivery completed the task but the rank did
-    # not take, it is granted here (F122, second pass).
-    my $task = $next <= 13 ? 600499 + $next : $TROPHY_TASK{$next};
-    if ($task && quest::istaskcompleted($task) && $client->GetLevel() >= ($TROPHY_LEVEL{$next} || 5 * $next)) {
-      if (grant_rank($next)) {
-        quest::ding();
-        quest::say("You have improved Breath of Draton`ra to rank $next at a cost of 0 ability points. The shadows deepen around you, my child. You have improved Breath of Draton`ra to rank $next. The void keeps what it loves.");
-      } else {
-        quest::say("The breath will not settle in you yet, my child. Ask me to [receive] it again later.");
-      }
+  if ($text=~/receive/i && plugin::drakkin_eligible($client, $line, $next)) {
+    my $task = $next <= 13 ? 600499 + $next : $line->{xiv} + $next - 14;
+    if (quest::istaskcompleted($task)) {
+      plugin::drakkin_grant_rank($client, $line, $next, "You have improved Breath of Draton`ra to rank $next at a cost of 0 ability points.");
     }
   }
-  if ($text=~/strengthen/i && $client->GetDrakkinHeritage() == 1) {
-    my $aa = $client->GetAA(20013);
-    if ($aa == 13 && $client->GetLevel() >= 70) {
-      quest::say("In the Vergalid Mines, one called Velosk stitches dead bone into mockeries of life. Such craft trespasses on the void's own domain. Destroy him. Bring me his skull, and your breath will drink the light.");
-      quest::assigntask(600262); # Breath of Draton`ra XIV
-    }
+  if ($text=~/strengthen/i && plugin::drakkin_eligible($client, $line, 14)
+      && !quest::istaskactive(600262) && !quest::istaskcompleted(600262)) {
+    quest::say("In the Vergalid Mines, one called Velosk stitches dead bone into mockeries of life. Such craft trespasses on the void's own domain. Destroy him. Bring me his skull, and your breath will drink the light.");
+    quest::assigntask(600262);
   }
-  if (($text=~/complete/i or $text=~/head/i) && $client->GetDrakkinHeritage() == 1) {
-    my $aa = $client->GetAA(20013);
-    if ($aa == 14 && $client->GetLevel() >= 75) {
-      quest::say("Kellet, Royal Guard Captain of Valdeholm, has earned my displeasure. Bring me his head and no black in the world will stand against yours.");
-      quest::assigntask(600263); # Breath of Draton`ra XV
-    }
+  if ($text=~/complete|head/i && plugin::drakkin_eligible($client, $line, 15)
+      && !quest::istaskactive(600263) && !quest::istaskcompleted(600263)) {
+    quest::say("Kellet, Royal Guard Captain of Valdeholm, has earned my displeasure. Bring me his head and no black in the world will stand against yours.");
+    quest::assigntask(600263);
   }
-}
-
-# Grants exactly the next rank and reports whether the character now holds it.
-sub grant_rank {
-  my $rank = shift;
-  return 0 unless $client->GetAA(20013) == $rank - 1;
-  $client->GrantAlternateAdvancementAbility(591, $rank, 1);
-  return $client->GetAA(20013) >= $rank ? 1 : 0;
 }
 
 sub EVENT_ITEM {
-  # F122, second pass: a trophy is taken only from a character of this blood, at
-  # its level, holding exactly the rank before it, whose task's delivery step
-  # credited it in this trade (the server credits it, and completes the task,
-  # before EVENT_ITEM). The rank is confirmed after the grant; if it did not
-  # take, the completed task lets [receive] grant it later. Anything else goes
-  # back.
-  my %delivered;
-  foreach my $inst ($item1_inst, $item2_inst, $item3_inst, $item4_inst) {
-    next unless $inst && $TROPHY{$inst->GetID()};
-    $delivered{$inst->GetID()} += $inst->GetTaskDeliveredCount();
-  }
-  foreach my $trophy (sort keys %TROPHY) {
-    next unless $itemcount{$trophy};
-    my ($task, $rank, $level, $what, $message) = @{$TROPHY{$trophy}};
-    my $aa = $client->GetAA(20013);
-    if ($client->GetDrakkinHeritage() != 1) {
-      quest::say("You are not of my blood, little one. Keep your $what.");
-    }
-    elsif ($aa >= $rank) {
-      quest::say("That breath is already yours, my child. Keep your $what.");
-    }
-    elsif ($aa != $rank - 1 || $client->GetLevel() < $level) {
-      quest::say("You are not yet ready for the $what, my child.");
-    }
-    elsif (!$delivered{$trophy}) {
-      quest::say("Ask me for this trial first, my child, then bring me the $what.");
-    }
-    elsif (plugin::check_handin(\%itemcount, $trophy => 1)) {
-      if (grant_rank($rank)) {
-        quest::ding();
-        quest::say($message);
-      } else {
-        quest::say("The breath will not settle in you yet, my child. Ask me to [receive] it when it will.");
-      }
-    }
-  }
-  plugin::return_items(\%itemcount);
+  plugin::drakkin_trade($client, $line, \%itemcount, $item1_inst, $item2_inst, $item3_inst, $item4_inst);
 }

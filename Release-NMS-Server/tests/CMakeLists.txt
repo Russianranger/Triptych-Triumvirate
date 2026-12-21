@@ -7,12 +7,15 @@ SET(tests_sources
 )
 
 SET(tests_headers
+	achievements_test.h
 	atobool_test.h
 	data_verification_test.h
 	fixed_memory_test.h
 	fixed_memory_variable_test.h
 	hextoi_32_64_test.h
 	ipc_mutex_test.h
+	item_cache_test.h
+	bot_persistence_test.h
 	memory_mapped_file_test.h
 	string_util_test.h
 	skills_util_test.h
@@ -22,6 +25,12 @@ SET(tests_headers
 ADD_EXECUTABLE(tests ${tests_sources} ${tests_headers})
 
 TARGET_LINK_LIBRARIES(tests common cppunit fmt ${SERVER_LIBS})
+
+# Isolate the MMF fixtures from installed profiles and test from a clean checkout.
+SET(test_runtime "${CMAKE_CURRENT_BINARY_DIR}/runtime")
+FILE(MAKE_DIRECTORY "${test_runtime}/shared")
+CONFIGURE_FILE("${CMAKE_CURRENT_SOURCE_DIR}/../eqemu_config.json.example" "${test_runtime}/eqemu_config.json" COPYONLY)
+ADD_TEST(NAME server_unit_tests COMMAND tests WORKING_DIRECTORY "${test_runtime}")
 
 INSTALL(TARGETS tests RUNTIME DESTINATION ${CMAKE_INSTALL_PREFIX}/bin)
 

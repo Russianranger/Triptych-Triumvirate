@@ -72,7 +72,7 @@ Binaries land in `build/bin/`.
 ### Requirements
 
 - CMake 3.12 or newer (CMake 4.x works)
-- A C++17 compiler
+- A C++20 compiler
 - MariaDB (tested with 12.3 — the release dump uses `utf8mb4_uca1400_ai_ci`, a MariaDB-only
   collation, so MySQL cannot import it)
 - Perl (for quest scripting)

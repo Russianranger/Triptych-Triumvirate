@@ -102,4 +102,24 @@ M.spawn_add = function(npc_id, x, y, z, target)
     return mob
 end
 
+-- Native task credit precedes EVENT_TRADE. Consume only an item actually
+-- credited in this trade, even when the next activity is already active.
+function M.delivered(e, id)
+    for i = 1, 4 do
+        local inst = e.trade["item" .. i]
+        if inst and inst.valid and inst:GetID() == id and inst:GetTaskDeliveredCount() > 0 then
+            return require("items").check_turn_in(e.trade, {item1 = id})
+        end
+    end
+    return false
+end
+
+-- The December snapshot has these named quest loot tables but no corresponding
+-- lootdrop entries. Leave replacement tables and existing copies alone.
+function M.ensure_quest_drop(npc, table_id, item, copies)
+    if npc:GetLoottableID() == table_id and not npc:HasItem(item) then
+        for i = 1, copies do npc:AddItem(item, 1) end
+    end
+end
+
 return M

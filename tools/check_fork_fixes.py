@@ -238,6 +238,9 @@ FIXES = [
         exists(Q + "global/items/CHRMSerpentSeeker.lua"),
         required(Q + "global/items/CHRMSerpentSeeker.lua", r"e\.self:SetScale\(count / TOTAL\)"),
         exists(S + "utils/sql/fork/2026_12_17_charm_of_lore_task.sql"),
+        # third pass: the release item ids are literals; MariaDB 11 refused the CAST (error 1267)
+        required(S + "utils/sql/fork/2026_12_17_charm_of_lore_task.sql", r"WHEN 18 THEN '58733' END"),
+        absent(S + "utils/sql/fork/*.sql", r"(?i)\bCAST\s*\([^;]*?\bAS\s+CHAR\b"),
     ]),
     ("F06", "SoD loremaster reclaim: GetFreeSpellBookSlot", [
         absent(ALL_PERL, r"->GetNextAvailableSpellBookSlot\("),
@@ -850,9 +853,12 @@ FIXES = [
         required(Q + "crescent/#Draton-ra,_Master_of_the_Void.pl", r"Breath of Draton`ra"),
         required(Q + "crescent/#Osh-vir_the_Windspirit.pl", r"Breath of Osh`vir"),
         required(Q + "jaggedpine/#Nerdala_Darkcloud.lua", r"QuestReward\(e\.self,0,0,0,0,18427,100\)"),
-        # second pass: the heritage givers check before taking a trophy and confirm the rank they grant
-        required([Q + "crescent/#Draton-ra,_Master_of_the_Void.pl", Q + "crescent/#Osh-vir_the_Windspirit.pl"], r"sub grant_rank"),
-        required([Q + "crescent/#Draton-ra,_Master_of_the_Void.pl", Q + "crescent/#Osh-vir_the_Windspirit.pl"], r"->GetTaskDeliveredCount\(\)"),
+        required(P + "drakkin_breath.pl", r"sub drakkin_grant_rank"),
+        required(P + "drakkin_breath.pl", r"->GetTaskDeliveredCount\(\)"),
+        required([Q + "crescent/" + name for name in (
+            "#Atathus_the_Red_Lord.pl", "#Draton-ra,_Master_of_the_Void.pl", "#Osh-vir_the_Windspirit.pl",
+            "#Venesh_the_Greenblood.pl", "#Mysaphar,_Seeker_of_All.pl", "#Keikolin_the_Enlightened.pl"
+        )], r"plugin::drakkin_trade"),
         exists(Q + "vergalid/999403.lua"),
         required(Q + "vergalid/999403.lua", r"AddItem\(64103, 1\)"),
         exists(S + "utils/sql/fork/2026_12_17_drakkin_heritage_tasks.sql"),
@@ -940,14 +946,21 @@ FIXES = [
     ]),
     ("F137", "World applies and checks the fork SQL after the migrations on every update check", [
         required(S + "common/database/database_update.cpp", r'#include "fork_data_fixes\.inc"'),
-        required(S + "common/database/database_update.cpp", r"static void ApplyForkDataFixes\(Database \*db\)"),
-        count(S + "common/database/database_update.cpp", r"\n\s*ApplyForkDataFixes\(m_database\);", 2),
+        required(S + "common/database/database_update.cpp", r"bool DatabaseUpdate::ApplyForkDataFixes\(\)"),
+        count(S + "common/database/database_update.cpp", r"\n\s*return ApplyForkDataFixes\(\);", 2),
+        required(S + "common/database/database_update.cpp", r"TransactionRollbackStrict\("),
+        required(S + "world/cli/database_updates.cpp", r"std::exit\(EXIT_FAILURE\)"),
         exists(S + "utils/scripts/generate_fork_data_fixes.py"),
         in_sync(S + "utils/scripts/generate_fork_data_fixes.py",
                 "common/database/fork_data_fixes.inc or utils/sql/fork_verify.sql does not match utils/sql/fork/; "
                 "run utils/scripts/generate_fork_data_fixes.py"),
         review_if_present(S + "common/database/database_update_manifest*.cpp", r"fork_data_fixes|utils/sql/fork/",
                           "a migration now names the fork SQL; check that it is not applied twice"),
+    ]),
+    ("F138", "Restore missing pet definitions and Beastlord appearances on database update", [
+        required(S + "utils/sql/fork/2026_12_21_pet_definitions.sql", r"INSERT INTO pets \("),
+        required(S + "utils/sql/fork/2026_12_21_pet_definitions.sql", r"INSERT INTO pets_beastlord_data"),
+        exists("tools/fork_fixtures/sql/test_pet_definitions.py"),
     ]),
 ]
 

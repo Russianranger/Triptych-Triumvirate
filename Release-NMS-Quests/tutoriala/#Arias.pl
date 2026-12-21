@@ -36,9 +36,15 @@ sub EVENT_SIGNAL {
 }
 
 sub EVENT_ITEM {
-  if (plugin::check_handin(\%itemcount, 52303 => 1)) { #The Gloomingdeep Jailor's Key
+  # Jail Break! credits the actual key tier before EVENT_ITEM.
+  for my $inst ($item1_inst, $item2_inst, $item3_inst, $item4_inst) {
+    next unless $inst && $inst->GetTaskDeliveredCount() > 0;
+    my $key = $inst->GetID();
+    next unless $key == 52303 || $key == 1052303 || $key == 2052303;
+    next unless plugin::check_handin(\%itemcount, $key => 1);
     quest::say("Shhh... Do you hear that commotion? It sounds like a slave revolt has broken out in the mines. That explains why we were left alone here with the jailor. Hurry, let's join the rest of the slaves!");
     quest::exp(1000);
+    last;
   }
   plugin::return_items(\%itemcount);
 }

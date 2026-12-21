@@ -613,6 +613,15 @@ void Client::RemoveTitle(int title_set)
 		return;
 	}
 
+	// A failed delete must not leave the in-memory title list looking
+	// successful. An already-removed row is valid after a paid transition.
+	if (!database.QueryDatabase(fmt::format(
+		"DELETE FROM player_titlesets WHERE title_set = {} AND char_id = {}",
+		title_set, CharacterID())).Success()) {
+		LogError("Could not remove title set [{}] for character [{}]", title_set, CharacterID());
+		return;
+	}
+
 	for (const auto& t : title_manager.GetTitles()) {
 		if (t.title_set == title_set) {
 			if (std::string(m_pp.title) == t.prefix) {
@@ -623,7 +632,6 @@ void Client::RemoveTitle(int title_set)
 				SetTitleSuffix("");
 			}
 
-			break;
 		}
 	}
 
@@ -634,13 +642,4 @@ void Client::RemoveTitle(int title_set)
 			break;
 		}
 	}
-
-	PlayerTitlesetsRepository::DeleteWhere(
-		database,
-		fmt::format(
-			"`title_set` = {} AND `char_id` = {}",
-			title_set,
-			CharacterID()
-		)
-	);
 }

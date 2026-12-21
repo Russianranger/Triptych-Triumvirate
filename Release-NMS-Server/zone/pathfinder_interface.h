@@ -78,5 +78,5 @@ public:
 	virtual glm::vec3 GetRandomLocation(const glm::vec3 &start, int flags = PathingNotDisabled) = 0;
 	virtual void DebugCommand(Client *c, const Seperator *sep) = 0;
 
-	static IPathfinder *Load(const std::string &zone);
+	static IPathfinder *Load(const std::string &zone, int version);
 };

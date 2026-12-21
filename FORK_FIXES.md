@@ -5,6 +5,9 @@ These are bug fixes this fork carries on top of
 them fix upstream code, so an upstream merge can either bring the bug back or fix it
 a second, different way. Keep this file and `tools/check_fork_fixes.py` in step.
 
+See [December reliability changes](RELIABILITY.md) for the additional server,
+content and startup changes, test results and deployment requirements.
+
 ## After every upstream merge
 
 ```
@@ -51,10 +54,16 @@ after the custom migrations, an upstream migration that later fixes the same row
 first leaves them nothing to do. Before round 12 these were one-off files to run by
 hand, which a normal update never did.
 
-Every statement changes only rows still in their release state, so a local change is
-kept. Each file ends with a read-only `-- VERIFY (read-only):` query that lists the
-rows the fix left as found (a local change, or a conflict to settle by hand). World
-logs each file as "in place", or prints those rows as warnings. To see the same
+The SQL recognizes specific source states. Its final verification query lists
+unresolved rows, including missing prerequisites and local conflicts. Keep text
+comparisons compatible with the release tables' `latin1` collation under UTF-8
+connections. The checker rejects connection-dependent text casts in F05.
+
+World checks each file first. It skips a verified file, checks the table
+engines before a pending repair, and applies and verifies its writes inside a
+strict transaction. A failed statement, failed commit or failed verification
+after a coupled change stops the updater. Review any remaining warnings about
+customized or missing rows. To see the same
 without changing anything:
 
 ```
@@ -73,17 +82,18 @@ server database connection (a separate content database is not supported).
 | `2026_12_16_mechanotus_mansion_door_id.sql` | F26 | Moves the Majestic Mansion door in Mechanotus from `doorid` 300 (truncated to 44, `OBJ_HANDLE_B`) to the unused id 120. Does nothing if the door already moved, or if a local edit already uses 120 (reported). |
 | `2026_12_16_perl_npc_qglobals.sql` | F123 | Sets `npc_types.qglobal = 1` on the 33 NPCs whose Perl scripts read `%qglobals` (the file lists them with their scripts). Only switches the flag on. |
 | `2026_12_17_charm_of_lore_task.sql` | F05 | Fits the Charm of Lore task (3666, 37 steps) in the loader's 20: steps 0-18 one artifact each, all open at once; step 19 the last 18 artifacts, which Hemfar's script credits; steps 20-36 removed. Sets the global bucket `nms_fork:charm_of_lore_tasks = grouped` that the script reads. |
-| `2026_12_17_drakkin_heritage_tasks.sql` | F122 | Opens the first step of the Breath trophy tasks 600262-600265 (it required itself) and gives their zones as zone numbers: 404 Vergalid Mines, 401 Valdeholm, 394 Crescent Reach. |
+| `2026_12_17_drakkin_heritage_tasks.sql` | F122 | Opens the first step of the Breath trophy tasks 600260-600271 (it required itself) and gives their zones as zone numbers: 404 Vergalid Mines, 401 Valdeholm, 394 Crescent Reach. |
 | `2026_12_17_illis_taberish_task.sql` | F70 | Makes step 0 of Terror of Illis Taberish (620015) a Kill step over the 32 skinwalkers, with its eight zones in the loader's format. |
 | `2026_12_17_loping_vrald_task.sql` | F115 | Fits Vrald's Lost Brother (302000, 21 steps) in 20: the loot step for Wegar's Last Words becomes the hand-in to Vrald, and the unloaded 21st step goes. |
 | `2026_12_17_soke_icecore_spawns.sql` | F27 | Adds the spawn points custom migration 234 gave Soke of Storms (Plane of Tactics) and Icecore (Plane of Nightmare), for a group that has none. |
+| `2026_12_19_utenka_trial.sql` | Utenka | Repairs task 600272 in Crescent Reach for the active numeric Lua giver. |
 
-Zones read tasks, spawns, doors and NPC types when they boot, and world applies the
-fixes before the zones start, so a normal start needs nothing more. Items come from
-shared memory: after a fix changes an item (F133), run `shared-memory.bat`
-(`shared_memory.exe`) before starting the zones. For an update the safe order is:
-rebuild, `world.exe database:updates` (backs up, migrates, then applies and checks the
-fork SQL), `shared-memory.bat`, `start-servers.bat`.
+Back up a stopped profile before installing a matched build and scripts.
+`start-servers.bat` now waits for `world.exe database:updates` and the cache
+generator before launching services. A standalone Linux host should run both
+commands in that order before launching World and Zone. The TRASC Triptych
+profile already runs that sequence. See [RELIABILITY.md](RELIABILITY.md).
+
 
 ## Deploying
 
@@ -104,14 +114,10 @@ Clockwork Key has `scriptfileid` 8838). A copy that leaves `8838.lua` behind is 
 harmless: the server would run the old key script when someone right-clicks the
 Rough Darkwood Compound Bow, item 8838. Remove it with the same sync.
 
-Nine server sources change: `zone/attack.cpp` (F17), `zone/client_packet.cpp`
-(F19), `zone/bot_commands/pickpocket.cpp` (F20, comments only), `zone/effects.cpp`
-(F18), `zone/lua_general.cpp` (F43), `zone/npc.cpp` (F38),
-`common/shroud/aa_preview.h` (F44), `common/item_instance.cpp` (F131) and
-`common/database/database_update.cpp` with the generated
-`common/database/fork_data_fixes.inc` (F137). Copying scripts does not deploy them;
-rebuild the server (`build_server.bat`, or `rebuild_server.bat` for an existing
-`Build` folder). Until world is rebuilt, the fork SQL is not applied.
+The reliability changes include native quest bindings, task management,
+bot persistence, shared memory and database updates. Rebuild and stage the
+matching binaries with the quests, plugins and Lua modules. Script-only
+deployment leaves features unavailable.
 
 ## Behavior fixtures
 
@@ -120,17 +126,16 @@ logic. They run the fork's own files against mocks:
 
 | Folder | Covers | Needs |
 |--------|--------|-------|
-| `lua/` | F05 (the Charm of Lore's scale), F13, F23, F26 (with the key and lock), F27/F100 (with the Bold's challenger), F36, F39, F48, F57, F67, F98, F99, F111, F114-F117 (F115 with Vrald's hand-ins), F120, F121, F125, F132-F136 (`eqmock.lua` stands in for the quest API) | `luajit`, `lua5.1`, `lua5.4` or `lua` (or `--lua PATH`, or `FORK_FIXTURES_LUA`) |
-| `perl/` | F05, F15 (Morvain), F70/F124 (the Nights of the Dead tasks), F73, F112 (with F77/F82), F113, F122 (Draton'ra and Osh'vir), F125 (Tenish, Kimem Saydel, the guild summons, the Elder Priest of Discord), F135 (new Toxxulia's player script) | `perl` |
-| `cpp/` | F19 (`CheckAugmentSocket`), F38/F79/F70 (`NPC::CheckHandin`), F44 (`aa_preview.h`), F131 (`ItemInstance` scaling), compiled on their own from the server source | `g++` or `clang++` (C++20) |
-| `sql/` | Every fork SQL file on the release rows it changes, with its check query: F05, F26, F27, F70, F115, F122, F123 and F133. The files are split the way the server splits them (F137) | Python's `sqlite3` |
+| `lua/` | Lost Lumpling, Spy Reports and Frostfell, F05 (the Charm of Lore's scale), F13, F23, F26 (with the key and lock), F27/F100 (with the Bold's challenger), F36, F39, F48, F57, F67, F98, F99, F111, F114-F117 (F115 with Vrald's hand-ins), F120, F121, F125, F132-F136 (`eqmock.lua` stands in for the quest API) | `luajit`, `lua5.1`, `lua5.4` or `lua` (or `--lua PATH`, or `FORK_FIXTURES_LUA`) |
+| `perl/` | F05, F15 (Morvain), F70/F124 (the Nights of the Dead tasks), F73, F112 (with F77/F82), F113, F122 (all six ancestors), Arias and Haliax, F125 (Tenish, Kimem Saydel, the guild summons, the Elder Priest of Discord), F135 (new Toxxulia's player script) | `perl` |
+| `cpp/` | Bot snapshot and data bucket failure handling, strict transactions on a shared connection (`DBcore`), F19 (`CheckAugmentSocket`), F38/F79/F70 (`NPC::CheckHandin`), F44 (`aa_preview.h`), F131 (`ItemInstance` scaling), compiled on their own from the server source | `g++` or `clang++` (C++20) |
+| `sql/` | Every fork SQL file on the release rows it changes, with its check query: F05, F26, F27, F70, F115, F122, F123, F133, Utenka and F138. The files are split the way the server splits them (F137) | Python's `sqlite3` |
 
 ```
 python3 tools/fork_fixtures/run_fixtures.py
 ```
 
-A fixture whose toolchain is missing is SKIPPED. On the reviewed branch every
-fixture passes, and all but the shroud one fail on `main` before these fixes.
+A fixture whose toolchain is missing is SKIPPED. Inspect the summary for skips before declaring a pass.
 
 ## Fixes
 
@@ -140,7 +145,7 @@ fixture passes, and all but the shroud one fail on `main` before these fixes.
 | F02 | `lua_modules/rof2_tss_vergalid_access.lua` | `return true` followed by more code is a Lua syntax error; `sunderock/player.lua` and `403095.lua` load this module, so Sunderock Springs' player script and Kazzar failed too. | `do return true end` (the six-member check below stays disabled, as intended). |
 | F03 | `lua_modules/translocators.lua` (new) | `butcher/#Translocator_Fithop`, `_Gethia`, `_Stumpeh` require a module that was never shipped, so they were silent (and their `.pl` twins never run). | Added the module: hail text, travel on "travel to X", Timorous Deep gated on RoK like the Perl version. |
 | F04 | `katta/Archarcanist_Kirstmycl.pl` | `quest::taskcomplete` does not exist: the keys were consumed, then the script died. | `quest::completetask`. The release database spawns Kirstmycl only in Katta Castrum (F73's script), so this Katta Castellum copy does not run there; it would also need 9-12 keys in one four-slot trade. Left otherwise as upstream wrote it. |
-| F05 | `crescent/394227.pl` (deleted), `crescent/#Librarian_Hemfar.pl` | Same NPC as `#Librarian_Hemfar.pl`; files named by ID win, and this one called plugins that do not exist, so Hemfar never answered and the Charm of Lore was stuck. **Revised after review (Astra):** `#Librarian_Hemfar.pl` kept its state in quest globals, which the server never exports to this NPC (`npc_types.qglobal` is 0 for 394227 and 416062), so enrolment and the artifact count reset on every trade. | Deleted the ID script. Hemfar keeps enrolment (`charm_of_lore`) and the artifacts scribed (`charm_of_lore_artifacts`, a list of item ids) in character buckets: 'aid' gives one charm (or replaces a lost one), artifacts are refused before enrolment, each distinct artifact counts once, milestones every 5 and title 4102 at 37. An old `charm_of_lore` / `charm_of_lore_count` global is honoured as a floor where a server exports it. **Second pass (round 12, Astra's review):** 'aid' summoned the charm with `quest::summonitem`, whose upgrade roll can give an Enchanted or Legendary charm, and only the base id counted as held, so a character could collect one of each tier. Task 3666 has 37 steps but the server loads 20, so it finished at the 20th artifact, and an artifact brought out of order could not be credited. The charm had no scale script, so after F131 it was at full power from the start. Hemfar now summons with `summonfixeditem`, counts all three tiers (53505, 1053505, 2053505) as the charm, and credits the reshaped task (fork SQL: 20 steps, all open) from his 37-artifact ledger whenever a character asks for aid or hands him artifacts, so earlier and legacy progress carries over. `global/items/CHRMSerpentSeeker.lua` scales the charm with the distinct artifacts scribed, out of 37 (an old `charm_of_lore_count` is a floor), apart from F131's fallback. The header no longer names 52354. |
+| F05 | `crescent/394227.pl` (deleted), `crescent/#Librarian_Hemfar.pl` | Same NPC as `#Librarian_Hemfar.pl`; files named by ID win, and this one called plugins that do not exist, so Hemfar never answered and the Charm of Lore was stuck. **Revised after review (Astra):** `#Librarian_Hemfar.pl` kept its state in quest globals, which the server never exports to this NPC (`npc_types.qglobal` is 0 for 394227 and 416062), so enrolment and the artifact count reset on every trade. | Deleted the ID script. Hemfar keeps enrolment (`charm_of_lore`) and the artifacts scribed (`charm_of_lore_artifacts`, a list of item ids) in character buckets: 'aid' gives one charm (or replaces a lost one), artifacts are refused before enrolment, each distinct artifact counts once, milestones every 5 and title 4102 at 37. An old `charm_of_lore` / `charm_of_lore_count` global is honoured as a floor where a server exports it. **Second pass (round 12, Astra's review):** 'aid' summoned the charm with `quest::summonitem`, whose upgrade roll can give an Enchanted or Legendary charm, and only the base id counted as held, so a character could collect one of each tier. Task 3666 has 37 steps but the server loads 20, so it finished at the 20th artifact, and an artifact brought out of order could not be credited. The charm had no scale script, so after F131 it was at full power from the start. Hemfar now summons with `summonfixeditem`, counts all three tiers (53505, 1053505, 2053505) as the charm, and credits the reshaped task (fork SQL: 20 steps, all open) from his 37-artifact ledger whenever a character asks for aid or hands him artifacts, so earlier and legacy progress carries over. `global/items/CHRMSerpentSeeker.lua` scales the charm with the distinct artifacts scribed, out of 37 (an old `charm_of_lore_count` is a floor), apart from F131's fallback. The header no longer names 52354. **Third pass (MultiEQ boot test):** the SQL's first UPDATE compared `item_id_list` (`latin1`) with `CAST(58715 + activityid AS CHAR)`, which takes the connection's character set; under `world database:updates` on MariaDB 11 that is `utf8mb4`, MariaDB refused the comparison (error 1267, "Illegal mix of collations") and the whole file stopped (world's boot pass then applied it). The release item ids of steps 0-18 are now string literals, which take the column's character set. |
 | F06 | `plugins/NMS_sod_utils.pl` | SoD Rank III "reclaim" called `GetNextAvailableSpellBookSlot` (the C++ name). | `GetFreeSpellBookSlot` (the Perl name). |
 | F07 | 19 `frostcrypt/6002xx.pl`, `ashengate/600206.pl` | `$npc->SetSpecialAttacks(...)` and `$m->SetNextHPEvent(...)` do not exist in Perl; handlers died right after their shouts. | `NPCSpecialAttacks("F"/"R"/"RF", 0, 0)` (reset 0 keeps DB abilities); dropped the redundant `SetNextHPEvent` (Haevnar's own timer handles 70%) and the "silence" call (no such ability). |
 | F08 | 27 GoD arena scripts (21 `riwwi`, 5 `tacvi/encounters`, `ikkinz/Altar_Overseer.lua`) | `IsClient() and a or b or c` lets pets, bots and mercs through, then calls player-only functions on them (undefined behaviour, can crash the zone; Riwwi also wiped the boss's hate). | `IsClient() and (a or b or c)`. |
@@ -257,7 +262,7 @@ fixture passes, and all but the shroud one fail on `main` before these fixes.
 | F119 | `txevu/#Vrex_Stonemaster_Veset.lua` | `MT.SayEcho0` does not exist, so `MessageClose` got nil and the death line never appeared. | `MT.SayEcho`. |
 | F120 | `global/items/CHRMGroupHPVal.lua`, `CHRMBrotherhood.lua` | Looped over group slots 1-6 with `if member` (a wrapper that is always true): slot 0 was skipped and an empty slot counted, so the HP charm gave every grouped owner the top 1.5 scale. Same in ProjectEQ. | Slots 0-5, `member.valid`; Brotherhood skips the owner (five matching members give 1.0); since F125 a member shares a class when any of their classes match. |
 | F121 | `solteris/encounters/` (`aprosis`, `astire`, `balreth`, `commodus`, `irissa`, `mistresses`, `two_gods`) | A lookup for a dead NPC returns an empty object, never nil, and its HP reads 0. Commodus counted all eight Aspects alive and reset on every pull, so he could never be killed; Balreth's first phase tick saw the missing golem types at 0%: with 6+ in the expedition he was healed and adds spawned every 3 seconds, otherwise he split at once and 4 golems spawned at the zone's 0,0,0. A sister killed out of order could win the Mistresses duel (both living sisters depopped, the event stuck); a dead Solusek made Mayong gain attack every 5 seconds. Commodus's magma and Irrissa's summoners looped `pairs()` over the NPC list object, which raises an error. | `.valid` on every lookup; live lists walk `GetNPCList().entries` (Balreth collects every golem, not one per type); Balreth honours `get_tier() = -1` (no controller) as its comment says. |
-| F122 | 28 scripts renamed (list in the checker's `F122_RENAMES`); `crescent/#Draton-ra,_Master_of_the_Void.pl`, `#Osh-vir_the_Windspirit.pl` | The server looks a script up by the NPC's name with `` ` `` turned into `-`, and keeps `#`, spaces and spelling exactly, so these scripts matched no NPC and their NPCs ran no script: ten Icefall Serpent's Spine givers, Wyl'ard and Zon'tak in the Steppes, Y'ssuria in Crescent, Halas's Artisan's Prize (Lebounde ab Dolmen), Akheva's merchant Shei (whose death spawns the true Shei), Nadox's Spiritseeker (shaman epic 1.5), the Plane of Air dust trigger, Vex Thal's warder depop and others. Crescent's Draton'ra and Osh'vir heritage scripts (Breath AA ranks 1-15) lost to ProjectEQ's eight-line stubs. | Renamed to the NPC's name, or to its id where the name has spaces, is shared, or the script is for one of several ids; the heritage scripts replace the stubs. Nerdala's reward pointed at item 184270, which does not exist; Pasta For All is 18427. **Second pass (round 12):** the trophy tasks for ranks 14 and 15 (600262-600265) opened nothing, because their first step required itself, and named internal zone ids; fork SQL fixes both. Draton'ra and Osh'vir took the trophy before checking anything; they now check heritage, level, the exact prior rank and that the task credited this trophy, return it otherwise, and confirm the new rank after granting it. 'receive' recovers rank 14 or 15 for a character who completed the task but did not get the rank. Velosk (999403) now carries the Skull of Velosk (64103), which nothing dropped; Kellet's head (64104) drops from loot drop 110661. |
+| F122 | 28 scripts renamed (list in the checker's `F122_RENAMES`); `crescent/#Draton-ra,_Master_of_the_Void.pl`, `#Osh-vir_the_Windspirit.pl` | The server looks a script up by the NPC's name with `` ` `` turned into `-`, and keeps `#`, spaces and spelling exactly, so these scripts matched no NPC and their NPCs ran no script: ten Icefall Serpent's Spine givers, Wyl'ard and Zon'tak in the Steppes, Y'ssuria in Crescent, Halas's Artisan's Prize (Lebounde ab Dolmen), Akheva's merchant Shei (whose death spawns the true Shei), Nadox's Spiritseeker (shaman epic 1.5), the Plane of Air dust trigger, Vex Thal's warder depop and others. Crescent's Draton'ra and Osh'vir heritage scripts (Breath AA ranks 1-15) lost to ProjectEQ's eight-line stubs. | Renamed to the NPC's name, or to its id where the name has spaces, is shared, or the script is for one of several ids; the heritage scripts replace the stubs. Nerdala's reward pointed at item 184270, which does not exist; Pasta For All is 18427. **December follow-up.** The trophy tasks for ranks 14 and 15 (600260-600271) opened nothing, because their first step required itself, and named internal zone ids; fork SQL fixes both. All six givers now use `drakkin_breath.pl` to check heritage, level, the exact prior rank and that the task credited this trophy, return it otherwise, and confirm the new rank after granting it. 'receive' recovers rank 14 or 15 for a character who completed the task but did not get the rank. Velosk (999403) now carries the Skull of Velosk (64103), which nothing dropped; Kellet's head (64104) drops from loot drop 110661. |
 | F123 | `Release-NMS-Server/utils/sql/fork/2026_12_16_perl_npc_qglobals.sql` (new); comments in F05's and F73's scripts | The server exports `%qglobals` to a Perl NPC script only when `npc_types.qglobal` is 1. 48 Perl scripts read it for 33 NPCs that have the flag at 0, so every quest-global check in them read "not set": Wraithguard Thentil's reward could be claimed again and again, the Ikkinz altar adherents never saw their trial flags, and the mage and wizard epic givers, the LDoN recruiters, the Wayfarers, Coirnav and the Halloween skinwalkers misread theirs. | Fork SQL that switches the flag on (see "Database changes"); F05's and F73's legacy global fallbacks then work as written. |
 | F124 | `kithicor/#Void_Defense_Controller.pl`, `global/spells/122100.pl`, `gfaydark/Skinwalker.pl`, `gfaydark/1500200076.pl`-`078.pl` (were `a_revealed_skinwalker1-3.pl`) | The Nights of the Dead scripts spawned the old 600200xx ids, which no longer exist (the live ones are 1500200xxx and one lower), so the Void Legion waves (620017), the Grave Dig spawns (620013) and the Skinwalker look-alikes (620016) never appeared. The three look-alikes share one NPC name, so their scripts never loaded. | The live ids; the look-alikes' scripts are named by id. **Correction (round 12):** the release shovel (3001008) casts spell 44026, whose script already used the live ids, so the `122100.pl` change only covers the older spell and fixed nothing for the current shovel. The Halloween fixes made after Astra's review are under F70. |
 | F125 | 79 scripts (lists in the checker's `F125_LUA` and `F125_PERL`), `lua_modules/multiclass.lua` (new) | Characters here can have up to three classes, but `$class`, `Client:Class()` and `GetClass()` report only the primary one, so givers, epic loot hooks, traps and hand-ins turned away a character whose qualifying class was the second or third. Under the release rules `Client:Class()` spells class 5 "Shadowknight", so every Lua compare with "Shadow Knight" failed (the Dranik SK epic 2.0 chest, Karsor's runes, the SK OoW armor). Corathus's research classes were 12-15 (Beastlord in, Necromancer out). | Yes/no checks use `HasClassID`, before any item is taken. One-piece-per-class rewards (Tenish, Kimem Saydel, the OoW armor vendors, the demi-plane spirits) take the primary class when listed, otherwise the first of the character's other classes, through `multiclass.lua`; Tenish and Kimem now keep the components when no class fits. Research classes are 11-14. Left on the primary class on purpose: picks where every class already gets one variant (Jurrock, Bolodakan, Kirostall, the three Veeshan rewards, Tavid's cocoons, Sandak, Stillmoon's mask chest), checks of an NPC's own class, and display text. |
@@ -273,6 +278,32 @@ fixture passes, and all but the shroud one fail on `main` before these fixes.
 | F135 | `toxxulia/player.pl`, `toxxulia/The_Norrath_Spires.lua` (new) | In the new Toxxulia Forest the player script read `nexus_toxxulia`, `spire_toxxulia` and `message_toxxulia`, but the zone's A_Mystic_Voice sets `nexus_tox`, and the spire NPC that spawns there (The_Norrath_Spires, 414092) had no script (`Odus_Spires.pl` is for an NPC that does not spawn there), so the portal to Luclin never took anyone. Same in ProjectEQ. | The player script reads the `_tox` names, and the spires get the old zone's script without its flavor handler, which nothing here signals and which calls `eq.SelfCast` (no such function). |
 | F136 | `necropolis/encounters/vesthon.lua`, `necropolis/#Hsagra-s_Shade.lua` | The bard 1.5 event cooldowns (`drac_cooldown`, `hsagra_cooldown`) were set with option 0, for that one NPC, and `player.lua`, which checks them before respawning the events, cannot see an NPC-only global, so the events could be restarted at once. | Option 3 (every NPC and player in the zone), still for 20 minutes. |
 | F137 | `Release-NMS-Server/common/database/database_update.cpp`, `common/database/fork_data_fixes.inc` and `utils/sql/fork_verify.sql` (both generated), `utils/scripts/generate_fork_data_fixes.py` (new) | The fork SQL files were one-off scripts to run by hand, outside the migration sequence, so a normal install or update never applied them: a new database, a re-imported one or an existing profile kept the bugs they fix (Astra, round 12). | World applies every file in `utils/sql/fork/` after the core, custom and bot migrations on each database update check and logs each file's read-only check (see "Database changes"). It takes no version number, so no upstream migration can collide with it. Server change: rebuild world. |
+| F138 | `utils/sql/fork/2026_12_21_pet_definitions.sql`, `tools/fork_fixtures/sql/test_pet_definitions.py` | The December 1 database has spells and NPC templates but empty `pets` and `pets_beastlord_data` tables. This breaks Cavorting Bones, Mircyl's Animation and Beastlord warders. | Restore missing definitions during normal database updates. Rebuild world. No changes to player saves or client assets. |
+
+### Pet data provenance and upgrade checks
+
+The baseline comes from [Triptych’s September 14 snapshot](https://github.com/saltamontes5k/Triptych-Triumvirate/tree/aef9fe594354af8983a22b1c274ace40f9aca768/Release-NMS-Server/database)
+at custom version 44. Applying the writes for these two tables from custom
+90, 129, 135, 165, 166, 371 and 374 yields 577 definitions and 16 appearances.
+Keep the resulting definitions separate from character pet records.
+
+The older snapshot lacks the higher ranks. In the December snapshot, 126
+level 71–100 player summons have a unique exact match between
+`spells_new.teleport_zone` and NPC names at IDs 1520001402 through 1520001527.
+They continue each Triptych line's lower rank settings. Control and naming
+were cross-checked against [Ascendant’s pet definitions](https://github.com/Ascendant-EQ-Emu/Ascendant-Server/tree/53c3593eb35fec8dc53761db7c7e72428b9fa5e9/database).
+The seven Attack of the Warders ranks use the identical bestial spirit
+templates at 1520001748 through 1520001754 and the race flag from custom 371.
+No live player data or external NPC stats are imported.
+
+A local base at power 0 or -1 satisfies the unfocused lookup. Existing focus
+tiers and racial appearances win. The verification counts only expected keys
+with an NPC. A missing template remains visible as a warning. Run
+`tools/test_release_repairs.py` against the uncompressed December snapshot
+to exercise power selection and transaction rollback. On a new upstream
+snapshot, check for new ranks and retire the seed when upstream provides
+the definitions. The player spell check covers primary effects 33, 71 and
+106 through level 100. It does not cover every temporary or NPC-only spell.
 
 `ANDROID_TRASC.md`'s sync line was also brought up to `bdf5c716` (documentation only).
 

@@ -51,13 +51,15 @@ def fresh(rows=None):
     db.executescript("""
         CREATE TABLE task_activities (taskid INTEGER, activityid INTEGER, req_activity_id INTEGER, step INTEGER,
             activitytype INTEGER, target_name TEXT, goalmethod INTEGER, goalcount INTEGER, npc_match_list TEXT,
-            item_id_list TEXT, description_override TEXT, PRIMARY KEY (taskid, activityid));
+            item_id_list TEXT, description_override TEXT, dz_switch_id INT DEFAULT 0, min_x REAL DEFAULT 0, min_y REAL DEFAULT 0, min_z REAL DEFAULT 0,
+        max_x REAL DEFAULT 0, max_y REAL DEFAULT 0, max_z REAL DEFAULT 0, zone_version INT DEFAULT -1,
+        optional INT DEFAULT 0, list_group INT DEFAULT 0, item_list TEXT DEFAULT 'Wegar''s Last Words', zones TEXT DEFAULT '443', skill_list TEXT DEFAULT '-1', spell_list TEXT DEFAULT '0', PRIMARY KEY (taskid, activityid));
         CREATE TABLE DUAL (x INTEGER); INSERT INTO DUAL VALUES (1);
     """)
     if rows is None:
         rows = [(302000, a, -1, a + 1, t, tg, 0, 1, npc, it, d) for a, (t, tg, npc, it, d) in enumerate(RELEASE)]
         rows.append((302009, 0, -1, 1, 5, "", 1, 1, "", "", "Reach the ruins where the pact was sealed"))
-    db.executemany("INSERT INTO task_activities VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
+    db.executemany("INSERT INTO task_activities (taskid, activityid, req_activity_id, step, activitytype, target_name, goalmethod, goalcount, npc_match_list, item_id_list, description_override) VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
     return db
 
 
@@ -132,5 +134,16 @@ nh_before = snapshot(no_handin)
 run(no_handin)
 check("without the release hand-in row the loot step is left alone", snapshot(no_handin) == nh_before)
 
+for field, act, value in [("description_override",19,"custom"), ("goalcount",20,3),
+                          ("description_override",20,"custom"), ("zones",20,"999"), ("min_x",20,5)]:
+    db = fresh()
+    db.execute("UPDATE task_activities SET "+field+"=? WHERE taskid=302000 AND activityid=?", (value,act))
+    original = snapshot(db)
+    run(db)
+    check("F115 protects customized " + field, snapshot(db)==original and bool(db.execute(VERIFY).fetchall()))
+db = fresh()
+run(db)
+db.execute("DELETE FROM task_activities WHERE taskid=302000 AND activityid=19")
+check("missing final activity is visible", bool(db.execute(VERIFY).fetchall()))
 print("all passed" if fails == 0 else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)
