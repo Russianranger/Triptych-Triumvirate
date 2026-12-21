@@ -18,7 +18,8 @@ sys.path.insert(0, str(SERVER / "utils/scripts"))
 from generate_fork_data_fixes import split_fix, statements
 
 TABLES = {"items", "npc_types", "tasks", "task_activities", "data_buckets",
-          "doors", "spawn2", "spawnentry", "zone", "db_version"}
+          "doors", "spawn2", "spawnentry", "zone", "db_version",
+          "pets", "pets_beastlord_data", "spells_new"}
 
 
 def extract(source, out):
@@ -105,6 +106,37 @@ def exercise(args, tmp):
     def require(value, expected, name):
         if value != expected:
             raise RuntimeError(f"{name} expected {expected!r}, found {str(value)[:400]}")
+
+    pet_writes, pet_check = files["2026_12_21_pet_definitions.sql"]
+    sizes = ("SELECT (SELECT COUNT(*) FROM pets) AS definitions, "
+             "(SELECT COUNT(*) FROM pets_beastlord_data) AS races")
+
+    def summon(spell_id, power=0):
+        # ZoneDatabase::GetPoweredPetEntry, including the spell key and NPC load.
+        return ("SELECT s.teleport_zone,p.npcID,p.petnaming FROM spells_new s "
+                "JOIN pets p ON p.type=s.teleport_zone JOIN npc_types n ON n.id=p.npcID "
+                f"WHERE s.id={spell_id} AND p.petpower<={power} ORDER BY p.petpower DESC LIMIT 1")
+
+    levels = ",".join(f"s.classes{i}" for i in range(1, 17))
+    missing = ("SELECT s.id,s.teleport_zone FROM spells_new s "
+               "LEFT JOIN pets p ON p.type=s.teleport_zone AND p.petpower<=0 "
+               "LEFT JOIN npc_types n ON n.id=p.npcID "
+               "WHERE s.effectid1 IN (33,71,106) AND s.teleport_zone<>'' "
+               f"AND LEAST({levels}) BETWEEN 1 AND 100 AND n.id IS NULL")
+    before = session([sizes, summon(295), summon(338), summon(2612)])
+    require(before, ["0\t0", "", "", ""], "December snapshot reproduces missing pets")
+    fixed = session([
+        "START TRANSACTION", *pet_writes, pet_check, sizes, missing,
+        summon(295), summon(338), summon(338, 24), summon(338, 25),
+        summon(2612), summon(2612, 25), summon(36385), summon(16168),
+        "SELECT pet_race,size_modifier FROM pets_beastlord_data WHERE player_race=8",
+        "ROLLBACK", sizes,
+    ])
+    require(fixed, ["", "710\t16", "", "Animation3\t502\t3", "skel_pet_1_\t614\t3",
+                    "skel_pet_1_\t614\t3", "skel_pet_1_\t904\t3", "BLpet09\t515\t2",
+                    "BLpet09\t523\t2", "BLpet100\t1520001493\t2", "bstSwarm1\t1520001748\t2",
+                    "83\t0.6", "0\t0"], "summon lookup, focus, warders and rollback")
+    print("reproduced missing pets, verified player summons, focus levels and warders", flush=True)
 
     dimensions = ("SELECT taskid,COUNT(*) AS n,SUM(goalcount) AS total,MAX(activityid) AS last_id "
                   "FROM task_activities WHERE taskid IN (3666,302000) GROUP BY taskid ORDER BY taskid")

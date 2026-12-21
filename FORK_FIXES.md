@@ -129,7 +129,7 @@ logic. They run the fork's own files against mocks:
 | `lua/` | Lost Lumpling, Spy Reports and Frostfell, F05 (the Charm of Lore's scale), F13, F23, F26 (with the key and lock), F27/F100 (with the Bold's challenger), F36, F39, F48, F57, F67, F98, F99, F111, F114-F117 (F115 with Vrald's hand-ins), F120, F121, F125, F132-F136 (`eqmock.lua` stands in for the quest API) | `luajit`, `lua5.1`, `lua5.4` or `lua` (or `--lua PATH`, or `FORK_FIXTURES_LUA`) |
 | `perl/` | F05, F15 (Morvain), F70/F124 (the Nights of the Dead tasks), F73, F112 (with F77/F82), F113, F122 (all six ancestors), Arias and Haliax, F125 (Tenish, Kimem Saydel, the guild summons, the Elder Priest of Discord), F135 (new Toxxulia's player script) | `perl` |
 | `cpp/` | Bot snapshot and data bucket failure handling, strict transactions on a shared connection (`DBcore`), F19 (`CheckAugmentSocket`), F38/F79/F70 (`NPC::CheckHandin`), F44 (`aa_preview.h`), F131 (`ItemInstance` scaling), compiled on their own from the server source | `g++` or `clang++` (C++20) |
-| `sql/` | Every fork SQL file on the release rows it changes, with its check query: F05, F26, F27, F70, F115, F122, F123, F133 and Utenka. The files are split the way the server splits them (F137) | Python's `sqlite3` |
+| `sql/` | Every fork SQL file on the release rows it changes, with its check query: F05, F26, F27, F70, F115, F122, F123, F133, Utenka and F138. The files are split the way the server splits them (F137) | Python's `sqlite3` |
 
 ```
 python3 tools/fork_fixtures/run_fixtures.py
@@ -278,6 +278,32 @@ A fixture whose toolchain is missing is SKIPPED. Inspect the summary for skips b
 | F135 | `toxxulia/player.pl`, `toxxulia/The_Norrath_Spires.lua` (new) | In the new Toxxulia Forest the player script read `nexus_toxxulia`, `spire_toxxulia` and `message_toxxulia`, but the zone's A_Mystic_Voice sets `nexus_tox`, and the spire NPC that spawns there (The_Norrath_Spires, 414092) had no script (`Odus_Spires.pl` is for an NPC that does not spawn there), so the portal to Luclin never took anyone. Same in ProjectEQ. | The player script reads the `_tox` names, and the spires get the old zone's script without its flavor handler, which nothing here signals and which calls `eq.SelfCast` (no such function). |
 | F136 | `necropolis/encounters/vesthon.lua`, `necropolis/#Hsagra-s_Shade.lua` | The bard 1.5 event cooldowns (`drac_cooldown`, `hsagra_cooldown`) were set with option 0, for that one NPC, and `player.lua`, which checks them before respawning the events, cannot see an NPC-only global, so the events could be restarted at once. | Option 3 (every NPC and player in the zone), still for 20 minutes. |
 | F137 | `Release-NMS-Server/common/database/database_update.cpp`, `common/database/fork_data_fixes.inc` and `utils/sql/fork_verify.sql` (both generated), `utils/scripts/generate_fork_data_fixes.py` (new) | The fork SQL files were one-off scripts to run by hand, outside the migration sequence, so a normal install or update never applied them: a new database, a re-imported one or an existing profile kept the bugs they fix (Astra, round 12). | World applies every file in `utils/sql/fork/` after the core, custom and bot migrations on each database update check and logs each file's read-only check (see "Database changes"). It takes no version number, so no upstream migration can collide with it. Server change: rebuild world. |
+| F138 | `utils/sql/fork/2026_12_21_pet_definitions.sql`, `tools/fork_fixtures/sql/test_pet_definitions.py` | The December 1 database has spells and NPC templates but empty `pets` and `pets_beastlord_data` tables. This breaks Cavorting Bones, Mircyl's Animation and Beastlord warders. | Restore missing definitions during normal database updates. Rebuild world. No changes to player saves or client assets. |
+
+### Pet data provenance and upgrade checks
+
+The baseline comes from [Triptych’s September 14 snapshot](https://github.com/saltamontes5k/Triptych-Triumvirate/tree/aef9fe594354af8983a22b1c274ace40f9aca768/Release-NMS-Server/database)
+at custom version 44. Applying the writes for these two tables from custom
+90, 129, 135, 165, 166, 371 and 374 yields 577 definitions and 16 appearances.
+Keep the resulting definitions separate from character pet records.
+
+The older snapshot lacks the higher ranks. In the December snapshot, 126
+level 71–100 player summons have a unique exact match between
+`spells_new.teleport_zone` and NPC names at IDs 1520001402 through 1520001527.
+They continue each Triptych line's lower rank settings. Control and naming
+were cross-checked against [Ascendant’s pet definitions](https://github.com/Ascendant-EQ-Emu/Ascendant-Server/tree/53c3593eb35fec8dc53761db7c7e72428b9fa5e9/database).
+The seven Attack of the Warders ranks use the identical bestial spirit
+templates at 1520001748 through 1520001754 and the race flag from custom 371.
+No live player data or external NPC stats are imported.
+
+A local base at power 0 or -1 satisfies the unfocused lookup. Existing focus
+tiers and racial appearances win. The verification counts only expected keys
+with an NPC. A missing template remains visible as a warning. Run
+`tools/test_release_repairs.py` against the uncompressed December snapshot
+to exercise power selection and transaction rollback. On a new upstream
+snapshot, check for new ranks and retire the seed when upstream provides
+the definitions. The player spell check covers primary effects 33, 71 and
+106 through level 100. It does not cover every temporary or NPC-only spell.
 
 `ANDROID_TRASC.md`'s sync line was also brought up to `bdf5c716` (documentation only).
 

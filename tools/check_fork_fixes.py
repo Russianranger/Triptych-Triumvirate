@@ -957,6 +957,11 @@ FIXES = [
         review_if_present(S + "common/database/database_update_manifest*.cpp", r"fork_data_fixes|utils/sql/fork/",
                           "a migration now names the fork SQL; check that it is not applied twice"),
     ]),
+    ("F138", "Restore missing pet definitions and Beastlord appearances on database update", [
+        required(S + "utils/sql/fork/2026_12_21_pet_definitions.sql", r"INSERT INTO pets \("),
+        required(S + "utils/sql/fork/2026_12_21_pet_definitions.sql", r"INSERT INTO pets_beastlord_data"),
+        exists("tools/fork_fixtures/sql/test_pet_definitions.py"),
+    ]),
 ]
 
 
