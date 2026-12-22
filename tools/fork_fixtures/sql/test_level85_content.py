@@ -255,11 +255,11 @@ db.executemany("INSERT INTO items (id, Name) VALUES (?,?)", [(i, "item %d" % i) 
     (17794, 17796), (33299, 33300), (33439, 33440), (35069, 35083), (45183, 45184), (49974, 49981), (78414, 78427), (92232, 92260), (93493, 93498),
     (97860, 97887), (118573, 118574), (119400, 119800)) for i in range(*r)])
 db.execute("INSERT INTO merchantlist VALUES (202220, 74, 119506, -100, 65535, 100)")
-db.execute("INSERT INTO merchantlist VALUES (202427, 400, 1, -100, 65535, 100)")
+db.execute("INSERT INTO merchantlist VALUES (202427, 250, 1, -100, 65535, 100)")
 apply(db, sp)
 apply(db, ing)
 ok("63 spells sold, one a merchant already had is not doubled", db.execute(
-    "SELECT COUNT(DISTINCT item) FROM merchantlist WHERE slot >= 400 AND merchantid < 202400").fetchone() == (62,)
+    "SELECT COUNT(DISTINCT item) FROM merchantlist WHERE slot >= 250 AND merchantid < 202400").fetchone() == (62,)
    and db.execute("SELECT slot FROM merchantlist WHERE item=119506").fetchall() == [(74,)])
 ok("a taken slot is skipped and reported, the other 48 patterns are sold", len(left(db, ing)) == 1
    and db.execute("SELECT COUNT(*) FROM merchantlist WHERE merchantid=202427 AND item>1").fetchone() == (48,))

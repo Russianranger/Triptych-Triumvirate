@@ -169,7 +169,7 @@ def exercise(args, tmp):
         f"SELECT COUNT(*) AS n FROM lootdrop d WHERE d.id {fork} AND NOT EXISTS "
         "(SELECT 1 FROM lootdrop_entries e JOIN items i ON i.id=e.item_id WHERE e.lootdrop_id=d.id)",
         f"SELECT COUNT(*) AS n FROM loottable_entries t LEFT JOIN lootdrop d ON d.id=t.lootdrop_id WHERE t.lootdrop_id {fork} AND d.id IS NULL",
-        "SELECT COUNT(*) AS n FROM merchantlist m LEFT JOIN items i ON i.id=m.item WHERE m.slot>=400 AND m.merchantid BETWEEN 202156 AND 202430 AND i.id IS NULL",
+        "SELECT COUNT(*) AS n FROM merchantlist m LEFT JOIN items i ON i.id=m.item WHERE m.slot>=250 AND m.merchantid BETWEEN 202156 AND 202430 AND i.id IS NULL",
         "ROLLBACK",
     ])
     require(content[-7:], ["6073", "0", "8163", "0", "0", "0", "0"], "level 80 to 85 content")

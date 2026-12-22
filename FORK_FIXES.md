@@ -300,7 +300,7 @@ A fixture whose toolchain is missing is SKIPPED. Inspect the summary for skips b
 | F144 | `utils/sql/fork/2026_12_22_underfoot_raid_chests.sql` (new) | The 19 Underfoot raid chests gave their currency and stand-ins: level 90 gear nobody can wear, or Seeds armor. | The 254 official items, raid clay, Cosgrove shards and balls, and rarely a Heart weapon. The stand-ins go only while they are the release's own. |
 | F145 | `utils/sql/fork/2026_12_22_seeds_raid_chests.sql` (new) | The 20 Seeds raid chests gave a Chronobine and a vendor piece or two. No raid item, hard-mode item or raid essence dropped, so the raid armor could not be made. | The 202 raid items, the 65 hard-mode items and the raid essences, on top of what was there. |
 | F146 | `utils/sql/fork/2026_12_22_crystallos_raid_chests.sql` (new), `crystallos/446212.lua`, `446213.lua`, `lua_modules/sof_crystallos_raid.lua` | Nine Crystallos chests used the loot tables of clockwork monsters in another zone, and Kerafyrm's pointed at a table that does not exist. Zeixshi`Kar spawned Vyskudra's chest, and Vyskudra the Brood Mother's. | Each chest gets its own table with the official items, and both dragons their own chest. |
-| F147 | `utils/sql/fork/2026_12_22_missing_spell_vendors.sql` (new) | 63 Rank I spells and tomes had no source, 57 of them the Underfoot ones of levels 83 to 85. | The Plane of Knowledge class merchants sell them, in slots 400 and up. |
+| F147 | `utils/sql/fork/2026_12_22_missing_spell_vendors.sql` (new) | 63 Rank I spells and tomes had no source, 57 of them the Underfoot ones of levels 83 to 85. | The Plane of Knowledge class merchants sell them, in slots 250 and up. |
 | F148 | `ashengate/406000.pl` (new) | Glowing Obsidian Runes drop all over The Serpent's Spine, but Kalim`Kar the Gold had no script, and 150 Rank III spells of levels 71 to 75 had no source. | One rune gives the next spell of the class the player names. He keeps no rune he cannot repay. |
 | F149 | `brellsrest/480104.pl` (new) | All 57 Trade-In Gems (Rank II, levels 83 to 85) drop in Underfoot, but Holdegar Bairdun had no script. | Each gem becomes its scroll or tome, stacks included. |
 | F150 | `utils/sql/fork/2026_12_22_recipe_containers.sql` (new) | Upstream's recipe import left 19,701 enabled recipes without a container row. The server finds recipes only through their container, so players could not search or make them, and 55 copies also made the server refuse 47 working recipes in carried kits. | Containers for the 8,163 complete, unambiguous ones of Underfoot's time or earlier; the 55 copies are switched off. |
@@ -345,8 +345,9 @@ How often things drop is this fork's choice.
 with anything numbered automatically here, so these files use their own blocks from
 1710000000 up: recipes to 1715103032, lootdrops to 1710003901, loot tables to 1710002009,
 global loot to 1710000202, recipe rows from 1720000000 and added containers from
-1790000000. Merchant slots start at 400. A row added by hand gets the next number above
-these, and the files treat it as local. A later fork file needs a block below 1710000000.
+1790000000. Merchant slots start at 250: past upstream's lists for these merchants, with
+room behind for what players sell. A row added by hand gets the next number above these
+ids, and the files treat it as local. A later fork file needs a block below 1710000000.
 
 **When upstream adds the same content.** A recipe of ours goes when an enabled upstream
 recipe makes the same product from the same ingredients in a container. An essence or a
@@ -355,7 +356,7 @@ merchant already sells is not added, and a recipe that has a container is not to
 World logs how many rows that changed. One thing to watch: `merchantlist` allows an item
 once per merchant, so a migration that adds one of ours to the same merchant without a
 `NOT EXISTS` or `IGNORE` would stop. Upstream's recent ones have it. If it happens,
-delete our row (slot 400 or higher) and run the update again.
+delete our row (slot 250 or higher) and run the update again.
 
 **Good to know.** To switch a recipe off set `enabled = 0`; a deleted one returns. Crafted
 pieces come out at the top item tier, as all crafted gear does here. The templates keep
