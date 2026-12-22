@@ -7,6 +7,7 @@
 #include "../common/net/servertalk_server.h"
 #include "../common/repositories/character_expedition_lockouts_repository.h"
 #include "../common/repositories/character_task_timers_repository.h"
+#include "../common/repositories/rule_values_repository.h"
 #include "../common/rulesys.h"
 #include "../common/strings.h"
 #include "adventure_manager.h"
@@ -238,7 +239,12 @@ bool WorldBoot::DatabaseLoadRoutines(int argc, char **argv)
 
 		auto *r = RuleManager::Instance();
 		r->LoadRules(&database, "default", false);
-		if (!RuleB(Bots, Enabled) && database.DoesTableExist("bot_data")) {
+		// F156: bot tables without a stored rule come from before the rule existed. A stored
+		// "false" is a choice: without this check nobody could switch bots off again.
+		if (!RuleB(Bots, Enabled) && database.DoesTableExist("bot_data") && RuleValuesRepository::GetWhere(
+			database,
+			fmt::format("`ruleset_id` = {} AND `rule_name` = 'Bots:Enabled'", r->GetActiveRulesetID())
+		).empty()) {
 			LogInfo("Bot tables found but rule not enabled, enabling");
 			r->SetRule("Bots:Enabled", "true", &database, true, true);
 		}

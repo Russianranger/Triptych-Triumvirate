@@ -952,8 +952,8 @@ FIXES = [
         required(S + "world/cli/database_updates.cpp", r"std::exit\(EXIT_FAILURE\)"),
         exists(S + "utils/scripts/generate_fork_data_fixes.py"),
         in_sync(S + "utils/scripts/generate_fork_data_fixes.py",
-                "common/database/fork_data_fixes.inc or utils/sql/fork_verify.sql does not match utils/sql/fork/; "
-                "run utils/scripts/generate_fork_data_fixes.py"),
+                "common/database/fork_data_fixes.inc, fork_bot_tables.inc or utils/sql/fork_verify.sql does not match "
+                "utils/sql/; run utils/scripts/generate_fork_data_fixes.py"),
         review_if_present(S + "common/database/database_update_manifest*.cpp", r"fork_data_fixes|utils/sql/fork/",
                           "a migration now names the fork SQL; check that it is not applied twice"),
     ]),
@@ -1051,6 +1051,27 @@ FIXES = [
         review_if_present([ALL_LUA] + ALL_PERL,
                           r"\b92(?:017[5-7]|018[12]|019[0145689]|020[4-8]|021[6-9]|022[01])\b",
                           "a script now offers one of the F155 tasks; switch them on again (FORK_FIXES.md)"),
+    ]),
+    ("F156", "Switching bots on sets up their tables, and switching them off holds", [
+        required(S + "common/database/database_update.cpp", r'#include "fork_bot_tables\.inc"'),
+        required(S + "common/database/database_update.cpp",
+                 r"if \(RuleB\(Bots, Enabled\) && !CreateBotTables\(\)\) \{\s*return false;\s*\}\s*auto v = GetDatabaseVersions\(\);"),
+        required(S + "world/cli/bots_enable.cpp", r"->CheckDbUpdates\(\)"),
+        absent(S + "world/cli/bots_enable.cpp", r"SourceSqlFromUrl"),
+        required(S + "world/world_boot.cpp",
+                 r'!RuleB\(Bots, Enabled\) && database\.DoesTableExist\("bot_data"\) && RuleValuesRepository::GetWhere\('),
+        required(S + "common/database/database_update_manifest_bots.cpp", r"key_name = 'name'\""),
+        absent(S + "common/database/database_update_manifest_bots.cpp", r'\.condition = ""'),
+        exists("tools/fork_fixtures/cpp/test_bot_tables.cpp"),
+        review_if_present([S + "common/**/*.cpp", S + "world/**/*.cpp"], r"bot_tables_bootstrap",
+                          "the server now names the bot table script itself; check that F156 is still needed"),
+    ]),
+    ("F157", "Zones that stop together all keep their state", [
+        required(S + "zone/zone_save_state.cpp", r"SET TRANSACTION ISOLATION LEVEL READ COMMITTED"),
+        required(S + "zone/zone_save_state.cpp", r"failure = ReplaceZoneState\("),
+        exists("tools/fork_fixtures/cpp/test_zone_save.cpp"),
+        review_if_present(S + "zone/zone_save_state.cpp", r"\b1213\b|[Dd]eadlock",
+                          "upstream now handles save collisions; keep one of the two (F157)"),
     ]),
 ]
 

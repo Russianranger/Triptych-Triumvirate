@@ -46,6 +46,7 @@ public:
 	}
 
 private:
+	bool CreateBotTables();
 	bool ApplyForkSchemaFixes();
 	bool ApplyForkDataFixes();
 	void BackupOnce();

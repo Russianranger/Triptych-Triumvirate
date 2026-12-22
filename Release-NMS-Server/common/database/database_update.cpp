@@ -1,7 +1,9 @@
 #include <filesystem>
+#include <set>
 #include "database_update.h"
 #include "../eqemu_logsys.h"
 #include "../database.h"
+#include "../database_schema.h"
 #include "../strings.h"
 #include "../rulesys.h"
 #include "../http/httplib.h"
@@ -12,6 +14,7 @@
 #include "database_dump_service.h"
 #include "fork_data_fixes.inc"
 #include "fork_schema_fixes.h"
+#include "fork_bot_tables.inc"
 
 constexpr int BREAK_LENGTH = 70;
 
@@ -146,6 +149,70 @@ bool DatabaseUpdate::ApplyForkDataFixes()
 	return true;
 }
 
+// A database release carries no bot tables, so with Bots:Enabled on the first bot migration
+// failed and World stopped at every start (F156). Create them from the copy built into the
+// server. The bot migrations then bring them up to date.
+bool DatabaseUpdate::CreateBotTables()
+{
+	auto *db = m_database;
+
+	// This version marks a setup in progress. Zones do not start before the migrations are
+	// through, so what an interrupted setup left holds nobody's bots, and it starts over.
+	constexpr int SETTING_UP = 1;
+
+	// A failed query must not pass for a world without bots.
+	auto found = db->QueryDatabase("SHOW TABLES LIKE 'bot%'");
+	if (!found.Success()) {
+		LogError("Cannot look for the bot tables [{}]", found.ErrorMessage());
+		return false;
+	}
+	std::set<std::string> tables;
+	for (auto row = found.begin(); row != found.end(); ++row) {
+		tables.insert(row[0]);
+	}
+
+	const bool exists      = tables.count("bot_data") > 0;
+	bool       interrupted = GetDatabaseVersions().bots_database_version == SETTING_UP;
+	if (exists && interrupted) {
+		auto bots = db->QueryDatabase("SELECT 1 FROM `bot_data` LIMIT 1");
+		interrupted = bots.Success() && !bots.RowCount();
+	}
+	if (exists && !interrupted) {
+		return true;
+	}
+
+	LogInfo("Setting up the bot tables{}", interrupted ? " again, the last time was interrupted" : "");
+
+	std::vector<std::string> statements = {
+		"SET FOREIGN_KEY_CHECKS = 0", // the tables refer to later ones
+		fmt::format("UPDATE `db_version` SET `bots_version` = {}", SETTING_UP),
+	};
+	if (interrupted) {
+		for (const auto &table : DatabaseSchema::GetBotTables()) {
+			statements.emplace_back(fmt::format("DROP TABLE IF EXISTS `{}`", table));
+		}
+	}
+	for (const auto &t : kForkBotTables) {
+		if (interrupted || !tables.count(t.name)) {
+			statements.emplace_back(t.create);
+			statements.insert(statements.end(), t.rows.begin(), t.rows.end());
+		}
+	}
+
+	bool ok = true;
+	for (const auto &sql : statements) {
+		// Never repeat a table change after a lost connection.
+		auto result = db->QueryDatabase(sql, false);
+		if (!result.Success()) {
+			LogError("Cannot set up the bot tables [{}] at [{}]", result.ErrorMessage(), sql.substr(0, 80));
+			ok = false;
+			break;
+		}
+	}
+	db->QueryDatabase("SET FOREIGN_KEY_CHECKS = 1");
+	return ok;
+}
+
 DatabaseVersion DatabaseUpdate::GetDatabaseVersions()
 {
 	auto results = m_database->QueryDatabase("SELECT `version`, `bots_version`, `custom_version` FROM `db_version` LIMIT 1");
@@ -182,6 +249,9 @@ bool DatabaseUpdate::CheckDbUpdates()
 	m_backup_attempted = false;
 	InjectCustomVersionColumn();
 	InjectBotsVersionColumn();
+	if (RuleB(Bots, Enabled) && !CreateBotTables()) {
+		return false;
+	}
 	auto v = GetDatabaseVersions();
 	auto b = GetBinaryDatabaseVersions();
 	if (CheckVersionsUpToDate(v, b)) {

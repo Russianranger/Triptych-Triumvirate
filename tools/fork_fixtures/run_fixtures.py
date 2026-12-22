@@ -15,8 +15,9 @@ mocks of the server API and check what it does.
          clang++ with C++20): NPC::CheckHandin from zone/npc.cpp,
          CheckAugmentSocket from zone/client_packet.cpp, common/shroud/aa_preview.h,
          ItemInstance::Initialize/ScaleItem/GetItem from common/item_instance.cpp,
-         DBcore strict transactions from common/dbcore.cpp and dbcore.h, and
-         DatabaseUpdate::ApplyForkSchemaFixes from common/database/
+         DBcore strict transactions from common/dbcore.cpp and dbcore.h,
+         DatabaseUpdate::ApplyForkSchemaFixes and CreateBotTables from
+         common/database/, and the saving part of zone/zone_save_state.cpp
   sql/   fork SQL run against copies of the affected release rows (Python sqlite3)
 
 Each fixture prints "ok"/"FAIL" lines and exits non-zero on a failure. A
@@ -111,7 +112,7 @@ def main():
     cxx = shutil.which("g++") or shutil.which("clang++")
     cpp_dir = os.path.join(HERE, "cpp")
     if not cxx:
-        print("SKIPPED    9 C++ fixture(s): no g++ or clang++ on PATH")
+        print("SKIPPED    11 C++ fixture(s): no g++ or clang++ on PATH")
     else:
         with tempfile.TemporaryDirectory() as tmp:
             item_cpp = os.path.join(SERVER, "common", "item_instance.cpp")
@@ -139,6 +140,13 @@ def main():
                 extract(dbcore, r"void DBcore::TransactionRollbackStrict\(\)"),
                 extract(dbcore, r"bool DBcore::TransactionStrictFailed\(\) const"),
             ]
+            # one attempt, then the repeats at the end of Zone::SaveZoneState as a function of their own
+            save_cpp = os.path.join(SERVER, "zone", "zone_save_state.cpp")
+            zone_save = [extract(save_cpp, r"static std::string ReplaceZoneState\("),
+                         extract(save_cpp, r"\t// F157: a save that did not go through", r"\nvoid Zone::ClearZoneState\(")]
+            zone_save = None if None in zone_save else (
+                zone_save[0] + "\n\nvoid Zone::Save(std::vector<ZoneStateSpawnsRepository::ZoneStateSpawns> &spawns)\n{\n" + zone_save[1]
+            ).replace("std::chrono::steady_clock", "FakeClock").replace("std::this_thread::sleep_for", "FakeSleep")
             set_mysql = extract(os.path.join(SERVER, "common", "dbcore.h"), r"void SetMySQL\(const DBcore &o\)")
             pieces = {
                 "persistence.inc": None if None in persistence else "\n\n".join(persistence),
@@ -150,6 +158,11 @@ def main():
                 "combine_item_id.inc": extract(os.path.join(SERVER, "zone", "tradeskills.cpp"), r"static uint32 GetCombineItemID\("),
                 "schema_fixes.inc": extract(os.path.join(SERVER, "common", "database", "database_update.cpp"),
                                             r"bool DatabaseUpdate::ApplyForkSchemaFixes\("),
+                "bot_tables.inc": extract(os.path.join(SERVER, "common", "database", "database_update.cpp"),
+                                          r"bool DatabaseUpdate::CreateBotTables\("),
+                "bot_table_list.inc": extract(os.path.join(SERVER, "common", "database_schema.h"),
+                                              r"static std::vector<std::string> GetBotTables\(\)"),
+                "zone_save.inc": zone_save,
                 "train_discipline.inc": extract(os.path.join(SERVER, "zone", "effects.cpp"), r"bool Client::TrainDiscipline\("),
                 "item_instance_scaling.inc": scaling,
                 # a stand-in ItemData field for every field those three functions use
@@ -168,7 +181,9 @@ def main():
                                 ("test_charm_scale.cpp", "item_instance_scaling.inc"),
                                 ("test_tomes.cpp", "train_discipline.inc"),
                                 ("test_combine_ids.cpp", "combine_item_id.inc"),
-                                ("test_schema_fixes.cpp", "schema_fixes.inc")):
+                                ("test_schema_fixes.cpp", "schema_fixes.inc"),
+                                ("test_bot_tables.cpp", "bot_tables.inc"),
+                                ("test_zone_save.cpp", "zone_save.inc")):
                 if needs and pieces[needs] is None:
                     failed |= report("cpp/" + test, 1, f"FAIL could not find the code for {needs} in the server source")
                     continue
