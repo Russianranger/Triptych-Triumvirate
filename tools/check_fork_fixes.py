@@ -947,7 +947,7 @@ FIXES = [
     ("F137", "World applies and checks the fork SQL after the migrations on every update check", [
         required(S + "common/database/database_update.cpp", r'#include "fork_data_fixes\.inc"'),
         required(S + "common/database/database_update.cpp", r"bool DatabaseUpdate::ApplyForkDataFixes\(\)"),
-        count(S + "common/database/database_update.cpp", r"\n\s*return ApplyForkDataFixes\(\);", 2),
+        count(S + "common/database/database_update.cpp", r"\n\s*return ApplyForkSchemaFixes\(\) && ApplyForkDataFixes\(\);", 2),
         required(S + "common/database/database_update.cpp", r"TransactionRollbackStrict\("),
         required(S + "world/cli/database_updates.cpp", r"std::exit\(EXIT_FAILURE\)"),
         exists(S + "utils/scripts/generate_fork_data_fixes.py"),
@@ -961,6 +961,96 @@ FIXES = [
         required(S + "utils/sql/fork/2026_12_21_pet_definitions.sql", r"INSERT INTO pets \("),
         required(S + "utils/sql/fork/2026_12_21_pet_definitions.sql", r"INSERT INTO pets_beastlord_data"),
         exists("tools/fork_fixtures/sql/test_pet_definitions.py"),
+    ]),
+    ("F139", "Void loremasters teach only the character's own Rank III lore, and the 25 spells the lists miss", [
+        required(P + "NMS_sod_utils.pl", r"sub _sod_rk3_usable"),
+        required(P + "NMS_sod_utils.pl", r"next unless _sod_rk3_usable\(\$sid, \$class_bits\);"),
+        required(P + "NMS_sod_utils.pl", r"->TrainDiscBySpellID\(\$sid\)"),
+        required(P + "NMS_sod_utils.pl", r"%SOD_RK3_MISSED = \("),
+    ]),
+    ("F140", "Multiclass characters with a caster base class can learn tomes", [
+        required(S + "zone/effects.cpp", r"!RuleB\(Custom, MulticlassingEnabled\) &&\s*\(\s*player_class == Class::Wizard"),
+        absent(S + "zone/effects.cpp", r"\n\tif \(player_class == Class::Wizard \|\|"),
+    ]),
+    ("F141", "Underfoot class armor and template recipes", [
+        required(S + "utils/sql/fork/2026_12_22_underfoot_armor_recipes.sql", r"INSERT INTO tradeskill_recipe_entries"),
+    ]),
+    ("F142", "Seeds of Destruction class armor recipes", [
+        required(S + "utils/sql/fork/2026_12_22_seeds_armor_recipes.sql", r"INSERT INTO tradeskill_recipe_entries"),
+    ]),
+    ("F143", "Armor essences and clay have a source", [
+        required(S + "utils/sql/fork/2026_12_22_armor_part_drops.sql", r"INSERT INTO global_loot"),
+    ]),
+    ("F144", "Official loot in the Underfoot raid chests", [
+        required(S + "utils/sql/fork/2026_12_22_underfoot_raid_chests.sql", r"INSERT INTO loottable_entries"),
+    ]),
+    ("F145", "Official loot in the Seeds raid chests", [
+        required(S + "utils/sql/fork/2026_12_22_seeds_raid_chests.sql", r"INSERT INTO loottable_entries"),
+    ]),
+    ("F146", "Crystallos chests have their own loot, and each dragon spawns its own chest", [
+        required(S + "utils/sql/fork/2026_12_22_crystallos_raid_chests.sql", r"UPDATE npc_types"),
+        absent(Q + "crystallos/446212.lua", r"CHEST = 446267\b"),
+        required(Q + "crystallos/446212.lua", r"CHEST = 446266\b"),
+        absent(Q + "crystallos/446213.lua", r"CHEST = 446268\b"),
+        required(Q + "crystallos/446213.lua", r"CHEST = 446267\b"),
+    ]),
+    ("F147", "The Rank I spells nothing gave out are sold", [
+        required(S + "utils/sql/fork/2026_12_22_missing_spell_vendors.sql", r"INSERT INTO merchantlist"),
+    ]),
+    ("F148", "Kalim`Kar the Gold trades runes for level 71 to 75 Rank III spells", [
+        required(Q + "ashengate/406000.pl", r"my \$RUNE = 52676;"),
+        review_if_present([Q + "ashengate/Kalim`Kar_the_Gold.*", Q + "ashengate/406000.lua", Q + "ashengate/v2*/406000.*"], r"\S",
+                          "upstream added its own script for Kalim`Kar the Gold; keep one"),
+    ]),
+    ("F149", "Holdegar Bairdun opens Trade-In Gems", [
+        required(Q + "brellsrest/480104.pl", r"SummonItem\(\$gem \+ 6000\)"),
+        review_if_present([Q + "brellsrest/#Holdegar_Bairdun.*", Q + "brellsrest/480104.lua"], r"\S",
+                          "upstream added its own script for Holdegar Bairdun; keep one"),
+    ]),
+    ("F150", "Imported recipes have their containers", [
+        required(S + "utils/sql/fork/2026_12_22_recipe_containers.sql", r"SELECT 1790000000 \+ 10 \* \(r\.id - 927865\)"),
+    ]),
+    ("F151", "The missing crafting ingredients have a source", [
+        required(S + "utils/sql/fork/2026_12_22_crafting_ingredients.sql", r"INSERT INTO global_loot"),
+        exists("tools/fork_fixtures/sql/test_level85_content.py"),
+    ]),
+    ("F152", "Imported items are not taken for item tiers in a combine", [
+        required(S + "zone/tradeskills.cpp", r"item_id >= 3000000"),
+        absent(S + "zone/tradeskills.cpp", r"BagSlots >= 10\) \? inst->GetItem\(\)->ID : inst->GetItem\(\)->ID % 1000000"),
+    ]),
+    ("F153", "Swarm pets, wards and familiars of the higher AA ranks have a definition", [
+        required(S + "utils/sql/fork/2026_12_22_swarm_pet_definitions.sql", r"INSERT INTO pets \("),
+        required(Q + "global/a_holy_ward.lua", r"\[1520001725\] = 12708"),
+        required([Q + "global/a_nature_ward.lua", Q + "global/an_ancestor_ward.lua"], r"\[15200017\d\d\] = 4795"),
+        required(Q + "global/an_arcane_ward.lua", r"\[1520001742\] = 4841"),
+        required(Q + "global/an_elemental_horde.lua", r"ChangeTexture"),
+        exists("tools/fork_fixtures/sql/test_swarm_pets.py"),
+        exists("tools/fork_fixtures/lua/test_swarm_pets.lua"),
+        review_if_present(S + "common/database/database_update_manifest*.cpp", r"'mageSwarm3'|pet_overhaul",
+                          "upstream now ships its pet overhaul itself; compare it with F153 and retire what it covers"),
+    ]),
+    ("F154", "World makes up the table changes the database release lacks", [
+        required(S + "common/database/database_update.cpp", r"bool DatabaseUpdate::ApplyForkSchemaFixes\(\)"),
+        required(S + "common/database/fork_schema_fixes.h", r"CREATE TABLE `merchantlist_temp`"),
+        required(S + "common/database/fork_schema_fixes.h", r"CHANGE COLUMN `spellid` `spell_id`"),
+        required(S + "common/database/fork_schema_fixes.h", r"MODIFY COLUMN `walkspeed` float"),
+        exists("tools/fork_fixtures/cpp/test_schema_fixes.cpp"),
+        review_if_present([S + "common/database/database_update_manifest.cpp",
+                           S + "common/database/database_update_manifest_custom.cpp"],
+                          r"(?<!SHOW )CREATE TABLE (?:IF NOT EXISTS )?`?merchantlist_temp",
+                          "a migration now creates merchantlist_temp; retire that part of F154"),
+        review_if_present(S + "common/database/database_update_manifest_custom.cpp",
+                          r"ALTER TABLE `?spell_buckets|MODIFY COLUMN `?walkspeed",
+                          "a custom migration now changes spell_buckets or npc_types.walkspeed; retire that part of F154"),
+    ]),
+    ("F155", "The 23 unused task copies the server cannot reward are off", [
+        required(S + "utils/sql/fork/2026_12_22_unused_task_copies.sql", r"UPDATE tasks\s+SET enabled = 0"),
+        exists("tools/fork_fixtures/sql/test_unused_task_copies.py"),
+        review_if_present(S + "common/reward_selection.h", r"enum class RewardType[^}]*=\s*6\b",
+                          "the server now knows reward type 6; switch the F155 tasks on again (FORK_FIXES.md)"),
+        review_if_present([ALL_LUA] + ALL_PERL,
+                          r"\b92(?:017[5-7]|018[12]|019[0145689]|020[4-8]|021[6-9]|022[01])\b",
+                          "a script now offers one of the F155 tasks; switch them on again (FORK_FIXES.md)"),
     ]),
 ]
 

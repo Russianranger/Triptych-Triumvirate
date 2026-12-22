@@ -19,7 +19,11 @@ from generate_fork_data_fixes import split_fix, statements
 
 TABLES = {"items", "npc_types", "tasks", "task_activities", "data_buckets",
           "doors", "spawn2", "spawnentry", "zone", "db_version",
-          "pets", "pets_beastlord_data", "spells_new"}
+          "pets", "pets_beastlord_data", "spells_new",
+          "tradeskill_recipe", "tradeskill_recipe_entries", "loottable",
+          "loottable_entries", "lootdrop", "lootdrop_entries", "global_loot",
+          "merchantlist", "npc_spells", "npc_spells_entries", "aa_ability", "aa_ranks",
+          "spell_buckets", "character_tasks", "rewards", "reward_sources", "reward_option_entries"}
 
 
 def extract(source, out):
@@ -47,6 +51,19 @@ def extract(source, out):
         if last:
             active, prefix = False, None
     out.seek(0)
+
+
+def schema_fixes():
+    """{table: {pending, blocked, repair}} from the list World runs before the fork files (F154)."""
+    text = re.sub(r"(?m)^\s*//.*$", "", (SERVER / "common/database/fork_schema_fixes.h").read_text())
+    fixes = {}
+    for entry in text.split("ForkSchemaFix{")[1:]:
+        fields = {name: (raw or plain).strip() for name, raw, plain in
+                  re.findall(r'\.(\w+) = (?:R"SQL\((.*?)\)SQL"|"(.*?)"),', entry, re.S)}
+        if set(fields) != {"table", "pending", "blocked", "repair"} or fields["table"] in fixes:
+            raise RuntimeError("unreadable entry in fork_schema_fixes.h: " + entry[:80])
+        fixes[fields.pop("table")] = fields
+    return fixes
 
 
 def clean(sql):
@@ -107,6 +124,24 @@ def exercise(args, tmp):
         if value != expected:
             raise RuntimeError(f"{name} expected {expected!r}, found {str(value)[:400]}")
 
+    # F154, before the fork files as in World. The release has the version numbers of these
+    # changes but not the changes, and stays usable for the old layout until one row is in it.
+    schema = schema_fixes()
+    pending = [fix["pending"] for fix in schema.values()]
+    walk = "SELECT COUNT(*) AS n,SUM(walkspeed) AS total FROM npc_types"
+    before = session([*pending, schema["spell_buckets"]["blocked"], walk])
+    require(before[:-1], ["1"] * len(schema) + [""], "release without the table changes")
+    held = session(["INSERT INTO spell_buckets (spellid,`key`,value) VALUES (1,'k','v')", schema["spell_buckets"]["blocked"],
+                    "DELETE FROM spell_buckets"])
+    require(held, ["1"], "spell bucket rows in the old layout")
+    after = session([*(fix["repair"] for fix in schema.values()), *pending, walk,
+                     "INSERT INTO merchantlist_temp VALUES (1,2,3,4,5,6)", "SELECT itemid,charges FROM merchantlist_temp",
+                     "DELETE FROM merchantlist_temp",
+                     "INSERT INTO spell_buckets (spell_id,bucket_name,bucket_value,bucket_comparison) VALUES (1,'k','v',2)",
+                     "SELECT bucket_name,bucket_value,bucket_comparison FROM spell_buckets", "DELETE FROM spell_buckets"])
+    require(after, [""] * len(schema) + [before[-1], "5\t6", "k\tv\t2"], "table changes")
+    print("added " + ", ".join(schema) + " table changes, every walk speed kept", flush=True)
+
     pet_writes, pet_check = files["2026_12_21_pet_definitions.sql"]
     sizes = ("SELECT (SELECT COUNT(*) FROM pets) AS definitions, "
              "(SELECT COUNT(*) FROM pets_beastlord_data) AS races")
@@ -151,6 +186,43 @@ def exercise(args, tmp):
         require(results[n+2:-1], [""] * n + ["0"], "repeat verification and writes")
         require(results[-1:], original, "rollback")
         print(f"{charset} changed {results[n]} rows, repeat changed 0, restore passed", flush=True)
+
+    # F141 to F151 on the real items: complete recipes, no dangling item, no empty drop list.
+    fork = "BETWEEN 1710000000 AND 1719999999"
+    content = session([
+        "START TRANSACTION", *repair(),
+        f"SELECT COUNT(*) AS n FROM tradeskill_recipe WHERE id {fork}",
+        "SELECT COUNT(*) AS n FROM (SELECT r.id FROM tradeskill_recipe r LEFT JOIN tradeskill_recipe_entries e ON e.recipe_id=r.id "
+        f"WHERE r.id {fork} GROUP BY r.id HAVING SUM(e.componentcount)<1 OR SUM(e.successcount)<1 OR SUM(e.iscontainer)<>1 "
+        "OR COUNT(e.id)=0) broken",
+        "SELECT COUNT(DISTINCT recipe_id) AS n FROM tradeskill_recipe_entries WHERE id BETWEEN 1790000000 AND 1799999999",
+        "SELECT COUNT(*) AS n FROM tradeskill_recipe_entries e LEFT JOIN items i ON i.id=e.item_id "
+        f"WHERE (e.recipe_id {fork} OR e.id BETWEEN 1790000000 AND 1799999999) AND e.item_id>=1000 AND i.id IS NULL",
+        f"SELECT COUNT(*) AS n FROM lootdrop d WHERE d.id {fork} AND NOT EXISTS "
+        "(SELECT 1 FROM lootdrop_entries e JOIN items i ON i.id=e.item_id WHERE e.lootdrop_id=d.id)",
+        f"SELECT COUNT(*) AS n FROM loottable_entries t LEFT JOIN lootdrop d ON d.id=t.lootdrop_id WHERE t.lootdrop_id {fork} AND d.id IS NULL",
+        "SELECT COUNT(*) AS n FROM merchantlist m LEFT JOIN items i ON i.id=m.item WHERE m.slot>=250 AND m.merchantid BETWEEN 202156 AND 202430 AND i.id IS NULL",
+        "ROLLBACK",
+    ])
+    require(content[-7:], ["6073", "0", "8163", "0", "0", "0", "0"], "level 80 to 85 content")
+    print("6,073 armor recipes and 8,163 rewired ones complete, drop lists and merchants resolve", flush=True)
+
+    # F153: every pet a player can call up to level 85, by spell or by AA, has a definition and its NPC.
+    slots = " OR ".join(f"s.effectid{i} IN (33,71,106,108,152)" for i in range(1, 13))
+    no_pet = ("s.teleport_zone<>'' AND NOT EXISTS (SELECT 1 FROM pets p JOIN npc_types n ON n.id=p.npcID "
+              f"WHERE p.type=s.teleport_zone AND p.petpower<=0) AND ({slots})")
+    by_spell = (f"SELECT COUNT(*) AS n FROM spells_new s WHERE LEAST({levels}) BETWEEN 1 AND 85 AND {no_pet}")
+    by_aa = ("SELECT COUNT(*) AS n FROM aa_ranks r JOIN spells_new s ON s.id=r.spell "
+             f"WHERE r.expansion<=16 AND r.level_req<=85 AND {no_pet}")
+    looks = ("SELECT COUNT(*) AS n FROM npc_types WHERE id BETWEEN 1520001402 AND 1520001762 AND race=464 AND "
+             "(name LIKE '%ward' OR name IN ('a_dire_wolf','a_guardian_bear','a_celestial_hammer','a_servant_of_ro'))")
+    swarm = files["2026_12_22_swarm_pet_definitions.sql"]
+    pets = session(["START TRANSACTION", *pet_writes, by_spell, by_aa, looks, *swarm[0], swarm[1],
+                    by_spell, by_aa, looks, *swarm[0], swarm[1], "ROLLBACK"])
+    if int(pets[0]) == 0 or int(pets[1]) == 0:
+        raise RuntimeError("wrong fixture, F138 alone already defines every pet")
+    require(pets[3:], ["", "0", "0", "0", ""], "swarm pets, wards and familiars")
+    print(f"{pets[0]} pet spells and {pets[1]} pet AA ranks without a pet after F138, none after F153", flush=True)
 
     changed = session([
         "START TRANSACTION",
