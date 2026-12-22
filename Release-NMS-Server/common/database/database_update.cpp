@@ -11,6 +11,7 @@
 #include "database_update_manifest_bots.cpp"
 #include "database_dump_service.h"
 #include "fork_data_fixes.inc"
+#include "fork_schema_fixes.h"
 
 constexpr int BREAK_LENGTH = 70;
 
@@ -26,6 +27,51 @@ void DatabaseUpdate::BackupOnce()
 	dump.SetFailOnDumpFailure(m_fail_on_dump_failure);
 	dump.DatabaseDump();
 	m_backup_attempted = true;
+}
+
+// Table changes the database release lacks. They come before the data fixes and
+// cannot run inside their transactions: a table change commits on its own.
+bool DatabaseUpdate::ApplyForkSchemaFixes()
+{
+	auto *db = m_database;
+	for (const auto &f : kForkSchemaFixes) {
+		auto pending = db->QueryDatabase(f.pending);
+		if (!pending.Success()) {
+			LogError("Fork schema check [{}] failed [{}]", f.table, pending.ErrorMessage());
+			return false;
+		}
+		if (!pending.RowCount()) {
+			LogInfo("Fork schema fix [{}] in place", f.table);
+			continue;
+		}
+		if (!f.blocked.empty()) {
+			auto blocked = db->QueryDatabase(f.blocked);
+			if (!blocked.Success()) {
+				LogError("Fork schema check [{}] failed [{}]", f.table, blocked.ErrorMessage());
+				return false;
+			}
+			if (blocked.RowCount()) {
+				LogWarning("Fork schema fix [{}] left alone, the table has rows in its old layout. See F154 in FORK_FIXES.md", f.table);
+				continue;
+			}
+		}
+		if (m_fail_on_dump_failure) {
+			BackupOnce();
+		}
+		// Never repeat a table change after a lost connection.
+		auto repair = db->QueryDatabase(f.repair, false);
+		if (!repair.Success()) {
+			LogError("Fork schema fix [{}] failed [{}]", f.table, repair.ErrorMessage());
+			return false;
+		}
+		pending = db->QueryDatabase(f.pending);
+		if (!pending.Success() || pending.RowCount()) {
+			LogError("Fork schema fix [{}] had no effect [{}]", f.table, pending.ErrorMessage());
+			return false;
+		}
+		LogInfo("Fork schema fix [{}] applied", f.table);
+	}
+	return true;
 }
 
 // A content refresh can regress a task without touching db_version. Run this
@@ -139,7 +185,7 @@ bool DatabaseUpdate::CheckDbUpdates()
 	auto v = GetDatabaseVersions();
 	auto b = GetBinaryDatabaseVersions();
 	if (CheckVersionsUpToDate(v, b)) {
-		return ApplyForkDataFixes();
+		return ApplyForkSchemaFixes() && ApplyForkDataFixes();
 	}
 
 	if (UpdateManifest(manifest_entries, v.server_database_version, b.server_database_version)) {
@@ -182,7 +228,7 @@ bool DatabaseUpdate::CheckDbUpdates()
 		}
 	}
 
-	return ApplyForkDataFixes();
+	return ApplyForkSchemaFixes() && ApplyForkDataFixes();
 }
 
 std::string DatabaseUpdate::GetQueryResult(const ManifestEntry& e)

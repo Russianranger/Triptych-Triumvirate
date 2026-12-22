@@ -46,6 +46,7 @@ public:
 	}
 
 private:
+	bool ApplyForkSchemaFixes();
 	bool ApplyForkDataFixes();
 	void BackupOnce();
 	bool m_backup_attempted = false;

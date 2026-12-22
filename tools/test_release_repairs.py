@@ -22,7 +22,8 @@ TABLES = {"items", "npc_types", "tasks", "task_activities", "data_buckets",
           "pets", "pets_beastlord_data", "spells_new",
           "tradeskill_recipe", "tradeskill_recipe_entries", "loottable",
           "loottable_entries", "lootdrop", "lootdrop_entries", "global_loot",
-          "merchantlist", "npc_spells", "npc_spells_entries", "aa_ability", "aa_ranks"}
+          "merchantlist", "npc_spells", "npc_spells_entries", "aa_ability", "aa_ranks",
+          "spell_buckets", "character_tasks", "rewards", "reward_sources", "reward_option_entries"}
 
 
 def extract(source, out):
@@ -50,6 +51,19 @@ def extract(source, out):
         if last:
             active, prefix = False, None
     out.seek(0)
+
+
+def schema_fixes():
+    """{table: {pending, blocked, repair}} from the list World runs before the fork files (F154)."""
+    text = re.sub(r"(?m)^\s*//.*$", "", (SERVER / "common/database/fork_schema_fixes.h").read_text())
+    fixes = {}
+    for entry in text.split("ForkSchemaFix{")[1:]:
+        fields = {name: (raw or plain).strip() for name, raw, plain in
+                  re.findall(r'\.(\w+) = (?:R"SQL\((.*?)\)SQL"|"(.*?)"),', entry, re.S)}
+        if set(fields) != {"table", "pending", "blocked", "repair"} or fields["table"] in fixes:
+            raise RuntimeError("unreadable entry in fork_schema_fixes.h: " + entry[:80])
+        fixes[fields.pop("table")] = fields
+    return fixes
 
 
 def clean(sql):
@@ -109,6 +123,24 @@ def exercise(args, tmp):
     def require(value, expected, name):
         if value != expected:
             raise RuntimeError(f"{name} expected {expected!r}, found {str(value)[:400]}")
+
+    # F154, before the fork files as in World. The release has the version numbers of these
+    # changes but not the changes, and stays usable for the old layout until one row is in it.
+    schema = schema_fixes()
+    pending = [fix["pending"] for fix in schema.values()]
+    walk = "SELECT COUNT(*) AS n,SUM(walkspeed) AS total FROM npc_types"
+    before = session([*pending, schema["spell_buckets"]["blocked"], walk])
+    require(before[:-1], ["1"] * len(schema) + [""], "release without the table changes")
+    held = session(["INSERT INTO spell_buckets (spellid,`key`,value) VALUES (1,'k','v')", schema["spell_buckets"]["blocked"],
+                    "DELETE FROM spell_buckets"])
+    require(held, ["1"], "spell bucket rows in the old layout")
+    after = session([*(fix["repair"] for fix in schema.values()), *pending, walk,
+                     "INSERT INTO merchantlist_temp VALUES (1,2,3,4,5,6)", "SELECT itemid,charges FROM merchantlist_temp",
+                     "DELETE FROM merchantlist_temp",
+                     "INSERT INTO spell_buckets (spell_id,bucket_name,bucket_value,bucket_comparison) VALUES (1,'k','v',2)",
+                     "SELECT bucket_name,bucket_value,bucket_comparison FROM spell_buckets", "DELETE FROM spell_buckets"])
+    require(after, [""] * len(schema) + [before[-1], "5\t6", "k\tv\t2"], "table changes")
+    print("added " + ", ".join(schema) + " table changes, every walk speed kept", flush=True)
 
     pet_writes, pet_check = files["2026_12_21_pet_definitions.sql"]
     sizes = ("SELECT (SELECT COUNT(*) FROM pets) AS definitions, "

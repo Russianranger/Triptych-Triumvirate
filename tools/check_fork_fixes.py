@@ -947,7 +947,7 @@ FIXES = [
     ("F137", "World applies and checks the fork SQL after the migrations on every update check", [
         required(S + "common/database/database_update.cpp", r'#include "fork_data_fixes\.inc"'),
         required(S + "common/database/database_update.cpp", r"bool DatabaseUpdate::ApplyForkDataFixes\(\)"),
-        count(S + "common/database/database_update.cpp", r"\n\s*return ApplyForkDataFixes\(\);", 2),
+        count(S + "common/database/database_update.cpp", r"\n\s*return ApplyForkSchemaFixes\(\) && ApplyForkDataFixes\(\);", 2),
         required(S + "common/database/database_update.cpp", r"TransactionRollbackStrict\("),
         required(S + "world/cli/database_updates.cpp", r"std::exit\(EXIT_FAILURE\)"),
         exists(S + "utils/scripts/generate_fork_data_fixes.py"),
@@ -1028,6 +1028,29 @@ FIXES = [
         exists("tools/fork_fixtures/lua/test_swarm_pets.lua"),
         review_if_present(S + "common/database/database_update_manifest*.cpp", r"'mageSwarm3'|pet_overhaul",
                           "upstream now ships its pet overhaul itself; compare it with F153 and retire what it covers"),
+    ]),
+    ("F154", "World makes up the table changes the database release lacks", [
+        required(S + "common/database/database_update.cpp", r"bool DatabaseUpdate::ApplyForkSchemaFixes\(\)"),
+        required(S + "common/database/fork_schema_fixes.h", r"CREATE TABLE `merchantlist_temp`"),
+        required(S + "common/database/fork_schema_fixes.h", r"CHANGE COLUMN `spellid` `spell_id`"),
+        required(S + "common/database/fork_schema_fixes.h", r"MODIFY COLUMN `walkspeed` float"),
+        exists("tools/fork_fixtures/cpp/test_schema_fixes.cpp"),
+        review_if_present([S + "common/database/database_update_manifest.cpp",
+                           S + "common/database/database_update_manifest_custom.cpp"],
+                          r"(?<!SHOW )CREATE TABLE (?:IF NOT EXISTS )?`?merchantlist_temp",
+                          "a migration now creates merchantlist_temp; retire that part of F154"),
+        review_if_present(S + "common/database/database_update_manifest_custom.cpp",
+                          r"ALTER TABLE `?spell_buckets|MODIFY COLUMN `?walkspeed",
+                          "a custom migration now changes spell_buckets or npc_types.walkspeed; retire that part of F154"),
+    ]),
+    ("F155", "The 23 unused task copies the server cannot reward are off", [
+        required(S + "utils/sql/fork/2026_12_22_unused_task_copies.sql", r"UPDATE tasks\s+SET enabled = 0"),
+        exists("tools/fork_fixtures/sql/test_unused_task_copies.py"),
+        review_if_present(S + "common/reward_selection.h", r"enum class RewardType[^}]*=\s*6\b",
+                          "the server now knows reward type 6; switch the F155 tasks on again (FORK_FIXES.md)"),
+        review_if_present([ALL_LUA] + ALL_PERL,
+                          r"\b92(?:017[5-7]|018[12]|019[0145689]|020[4-8]|021[6-9]|022[01])\b",
+                          "a script now offers one of the F155 tasks; switch them on again (FORK_FIXES.md)"),
     ]),
 ]
 

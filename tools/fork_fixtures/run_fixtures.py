@@ -15,7 +15,8 @@ mocks of the server API and check what it does.
          clang++ with C++20): NPC::CheckHandin from zone/npc.cpp,
          CheckAugmentSocket from zone/client_packet.cpp, common/shroud/aa_preview.h,
          ItemInstance::Initialize/ScaleItem/GetItem from common/item_instance.cpp,
-         DBcore strict transactions from common/dbcore.cpp and dbcore.h
+         DBcore strict transactions from common/dbcore.cpp and dbcore.h, and
+         DatabaseUpdate::ApplyForkSchemaFixes from common/database/
   sql/   fork SQL run against copies of the affected release rows (Python sqlite3)
 
 Each fixture prints "ok"/"FAIL" lines and exits non-zero on a failure. A
@@ -110,7 +111,7 @@ def main():
     cxx = shutil.which("g++") or shutil.which("clang++")
     cpp_dir = os.path.join(HERE, "cpp")
     if not cxx:
-        print("SKIPPED    8 C++ fixture(s): no g++ or clang++ on PATH")
+        print("SKIPPED    9 C++ fixture(s): no g++ or clang++ on PATH")
     else:
         with tempfile.TemporaryDirectory() as tmp:
             item_cpp = os.path.join(SERVER, "common", "item_instance.cpp")
@@ -147,6 +148,8 @@ def main():
                 "augment_check.inc": extract(os.path.join(SERVER, "zone", "client_packet.cpp"),
                                              r"enum class AugmentSocketCheck", r"void Client::Handle_OP_AugmentItem"),
                 "combine_item_id.inc": extract(os.path.join(SERVER, "zone", "tradeskills.cpp"), r"static uint32 GetCombineItemID\("),
+                "schema_fixes.inc": extract(os.path.join(SERVER, "common", "database", "database_update.cpp"),
+                                            r"bool DatabaseUpdate::ApplyForkSchemaFixes\("),
                 "train_discipline.inc": extract(os.path.join(SERVER, "zone", "effects.cpp"), r"bool Client::TrainDiscipline\("),
                 "item_instance_scaling.inc": scaling,
                 # a stand-in ItemData field for every field those three functions use
@@ -164,13 +167,15 @@ def main():
                                 ("test_dbcore_strict.cpp", "dbcore_strict.inc"),
                                 ("test_charm_scale.cpp", "item_instance_scaling.inc"),
                                 ("test_tomes.cpp", "train_discipline.inc"),
-                                ("test_combine_ids.cpp", "combine_item_id.inc")):
+                                ("test_combine_ids.cpp", "combine_item_id.inc"),
+                                ("test_schema_fixes.cpp", "schema_fixes.inc")):
                 if needs and pieces[needs] is None:
                     failed |= report("cpp/" + test, 1, f"FAIL could not find the code for {needs} in the server source")
                     continue
                 exe = os.path.join(tmp, test[:-4])
                 code, out = run([cxx, "-std=c++20", "-w", "-I", tmp, "-I", cpp_dir,
                                  "-I", os.path.join(SERVER, "common", "shroud"),
+                                 "-I", os.path.join(SERVER, "common", "database"),
                                  os.path.join(cpp_dir, test), "-o", exe])
                 if code != 0:
                     lines = ["did not compile:"] + out.splitlines()[:20]

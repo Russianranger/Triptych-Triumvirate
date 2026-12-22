@@ -77,6 +77,15 @@ World runs the copy compiled from `common/database/fork_data_fixes.inc`, which
 the checker reports a stale copy. Like the custom migrations, the fixes use the
 server database connection (a separate content database is not supported).
 
+Before the data fixes, World makes up three table changes (F154, the list in
+`common/database/fork_schema_fixes.h`). The December 1 release carries their version
+numbers without the changes, so no migration would ever add them. Each one has a
+check, is a single statement and runs only while the check asks for it. A repair the
+database refuses changes nothing and stops the updater, for example when the database
+user may not create or alter tables: run `world database:updates` once with an account
+that may. Rows in the old layout of `spell_buckets` are left alone with a warning.
+Convert them with the statement in that file.
+
 | File | Fix | What it does |
 |------|-----|--------------|
 | `2026_12_16_item_script_ids.sql` | F133 | Sets `items.scriptfileid = 0` on the seven items whose `script_<id>` file does not exist (the file lists them), so their item-id scripts load. Only while each item still has its release script id (6782, 14939, 32767 or 23544) and no charm file, so a mapping set locally is kept and reported. |
@@ -99,6 +108,7 @@ server database connection (a separate content database is not supported).
 | `2026_12_22_swarm_pet_definitions.sql` | F153 | Adds 225 swarm pets upstream made for the higher AA ranks and the level 75 to 100 spells, and three familiars. Gives upstream's stand-in creatures the look and job of their line. |
 | `2026_12_22_underfoot_armor_recipes.sql` | F141 | Adds 889 Underfoot armor and template recipes. |
 | `2026_12_22_underfoot_raid_chests.sql` | F144 | Adds official loot to the 19 Underfoot raid chests and unlinks the release's stand-ins. |
+| `2026_12_22_unused_task_copies.sql` | F155 | Switches off 23 task copies nobody offers and whose rewards the server rejects. |
 
 F141 to F151 are described together under "Level 80 to 85 content".
 
@@ -142,8 +152,8 @@ logic. They run the fork's own files against mocks:
 |--------|--------|-------|
 | `lua/` | Lost Lumpling, Spy Reports and Frostfell, F05 (the Charm of Lore's scale), F13, F23, F26 (with the key and lock), F27/F100 (with the Bold's challenger), F36, F39, F48, F57, F67, F98, F99, F111, F114-F117 (F115 with Vrald's hand-ins), F120, F121, F125, F132-F136 (`eqmock.lua` stands in for the quest API) | `luajit`, `lua5.1`, `lua5.4` or `lua` (or `--lua PATH`, or `FORK_FIXTURES_LUA`) |
 | `perl/` | F05, F15 (Morvain), F70/F124 (the Nights of the Dead tasks), F73, F112 (with F77/F82), F113, F122 (all six ancestors), Arias and Haliax, F125 (Tenish, Kimem Saydel, the guild summons, the Elder Priest of Discord), F135 (new Toxxulia's player script), F139 (the Void loremasters), F148/F149 (the rune and gem trades) | `perl` |
-| `cpp/` | Bot snapshot and data bucket failure handling, strict transactions on a shared connection (`DBcore`), F19 (`CheckAugmentSocket`), F38/F79/F70 (`NPC::CheckHandin`), F44 (`aa_preview.h`), F131 (`ItemInstance` scaling), F140 (`Client::TrainDiscipline`), F152 (`GetCombineItemID`), compiled on their own from the server source | `g++` or `clang++` (C++20) |
-| `sql/` | Every fork SQL file on the release rows it changes, with its check query: F05, F26, F27, F70, F115, F122, F123, F133, Utenka, F138, and F141 to F147, F150, F151 and F153 with upstream adding the same content later. The files are split the way the server splits them (F137) | Python's `sqlite3` |
+| `cpp/` | Bot snapshot and data bucket failure handling, strict transactions on a shared connection (`DBcore`), F19 (`CheckAugmentSocket`), F38/F79/F70 (`NPC::CheckHandin`), F44 (`aa_preview.h`), F131 (`ItemInstance` scaling), F140 (`Client::TrainDiscipline`), F152 (`GetCombineItemID`), F154 (`DatabaseUpdate::ApplyForkSchemaFixes`), compiled on their own from the server source | `g++` or `clang++` (C++20) |
+| `sql/` | Every fork SQL file on the release rows it changes, with its check query: F05, F26, F27, F70, F115, F122, F123, F133, Utenka, F138, and F141 to F147, F150, F151 and F153 with upstream adding the same content later, and F155 with a search for scripts that offer its tasks. The files are split the way the server splits them (F137) | Python's `sqlite3` |
 
 ```
 python3 tools/fork_fixtures/run_fixtures.py
@@ -308,6 +318,8 @@ A fixture whose toolchain is missing is SKIPPED. Inspect the summary for skips b
 | F151 | `utils/sql/fork/2026_12_22_crafting_ingredients.sql` (new) | 82 ingredients with no source stopped about 5,600 otherwise complete recipes. | 52 go to the cultural historians in the Plane of Knowledge; 23 worn research papers and 7 raw hides drop from monsters of the right level. |
 | F152 | `zone/tradeskills.cpp` (`GetCombineItemID`) | At stations and in kits with fewer than ten slots the server reads only the last six digits of an ingredient's id, so that Enchanted and Legendary copies count as the base item. Upstream's imported items are numbered from 9,000,000 up, so 9011049 was read as item 11049 and the combine refused. 139 of the recipes in F150 use such items. | Only ids from 1,000,000 to 2,999,999 are read as tiers. Server change: rebuild zone. |
 | F153 | `utils/sql/fork/2026_12_22_swarm_pet_definitions.sql` (new), `global/a_holy_ward.lua`, `a_nature_ward.lua`, `an_ancestor_ward.lua`, `an_arcane_ward.lua`, `an_elemental_horde.lua` (new) | F138 brought back the regular pets, but 17 of the 26 pet AAs still summoned nothing from some rank on, 13 of them after ranks that worked, so buying the next rank of Host of the Elements or Celestial Hammer lost the ability. So did 30 spells of levels 75 to 85 and the click effects of 30 items, among them Necromancer robes and Cleric and Paladin breastplates of F141 and F142. | The definitions come from upstream's own pet overhaul, a script it ran by hand and then deleted; its creatures are in the release. Upstream had made them all level 85 gargoyles, so wolves, bears, hammers and the rest get the look of their line, wards stand still and cast their aura again, and the Servant of Ro hurls bolts. No rank hits less hard than the one before. See "Pet data provenance and upgrade checks". |
+| F154 | `common/database/fork_schema_fixes.h` (new), `common/database/database_update.cpp`, `common/database/database_update.h` | The December 1 release says version 9332, but three table changes behind that number are missing from it, and World never looks again at a version it has passed. `merchantlist_temp` does not exist, so every sale to a merchant logged an error and the merchant forgot the item when the zone shut down. `spell_buckets` still has the layout from before base migration 9282, so `Spells:EnableSpellBuckets` never held a spell back. `npc_types.walkspeed` is still a whole number (9287). World now checks for the three on every update check, before the fork data fixes, and makes up what is missing. An existing table and its rows stay. When a migration later makes one of these changes the checker says so; keep the entry as long as worlds made from an older release are around. |
+| F155 | `utils/sql/fork/2026_12_22_unused_task_copies.sql` (new) | Among the imported tasks 920175 to 920222 are 23 solo copies of Seeds of Destruction quests that players get under other ids (303000 to 303002, 303030 to 303035, 303074 to 303076, 303106, 303107, 303109, 303203, 303204, 303209, 303211 to 303213, 303218 and 304115). No script offers a copy, and nothing opens the nine task sets that list 16 of them. Each has a faction reward of type 6, which the server does not know, so every zone rejected all their rewards and logged 67 errors at startup. The file sets `enabled = 0` on them, except one a character holds, because the server removes a switched-off task from the journal. **If upstream adds reward type 6 or offers a copy**, the checker and the fixture say so: replace the UPDATE by one that sets `enabled = 1` on the same 23 ids. The group missions of the same import have such rewards too, but the server skips those quietly. |
 
 ### Level 80 to 85 content (F139 to F152)
 
