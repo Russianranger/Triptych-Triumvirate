@@ -1,7 +1,7 @@
 -- F144. Official loot for the 19 Underfoot raid chests. In the December 1 release they
 -- hold the raid currency and five stand-ins each: gear for level 90, above this
 -- server's cap, or Ordained armor from Seeds. The real items, 254 of them, are all in
--- the database and dropped nowhere, and neither did the raid clay.
+-- the database, but all except 12 dropped nowhere, and so did nearly all the raid clay.
 -- Each chest keeps its coins, emblems or amulets and now gives:
 --   4 raid items, never the same one twice (Audience with Brell 2, Gatekeeper 1)
 --   4 clays, two of them from the slot the event is known for (2 for those two events)

@@ -1,6 +1,6 @@
 -- F143. Where the parts for the Seeds and Underfoot class armor come from. Of the 40
 -- essences only 10 drop in the December 1 release (five named monsters), and of the 49
--- clays 21, so most of the armor could not be started.
+-- clays 22, so most of the armor could not be started.
 --   Seeds essences  33 percent, one essence, on the 96 named monsters the drop lists
 --                   name and this database spawns without one. Each keeps its own prefix.
 --   Underfoot clay  2 percent, one clay of the zone's material, from anything of level 82

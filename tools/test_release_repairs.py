@@ -19,7 +19,10 @@ from generate_fork_data_fixes import split_fix, statements
 
 TABLES = {"items", "npc_types", "tasks", "task_activities", "data_buckets",
           "doors", "spawn2", "spawnentry", "zone", "db_version",
-          "pets", "pets_beastlord_data", "spells_new"}
+          "pets", "pets_beastlord_data", "spells_new",
+          "tradeskill_recipe", "tradeskill_recipe_entries", "loottable",
+          "loottable_entries", "lootdrop", "lootdrop_entries", "global_loot",
+          "merchantlist"}
 
 
 def extract(source, out):
@@ -151,6 +154,26 @@ def exercise(args, tmp):
         require(results[n+2:-1], [""] * n + ["0"], "repeat verification and writes")
         require(results[-1:], original, "rollback")
         print(f"{charset} changed {results[n]} rows, repeat changed 0, restore passed", flush=True)
+
+    # F141 to F151 on the real items: complete recipes, no dangling item, no empty drop list.
+    fork = "BETWEEN 1710000000 AND 1719999999"
+    content = session([
+        "START TRANSACTION", *repair(),
+        f"SELECT COUNT(*) AS n FROM tradeskill_recipe WHERE id {fork}",
+        "SELECT COUNT(*) AS n FROM (SELECT r.id FROM tradeskill_recipe r LEFT JOIN tradeskill_recipe_entries e ON e.recipe_id=r.id "
+        f"WHERE r.id {fork} GROUP BY r.id HAVING SUM(e.componentcount)<1 OR SUM(e.successcount)<1 OR SUM(e.iscontainer)<>1 "
+        "OR COUNT(e.id)=0) broken",
+        "SELECT COUNT(DISTINCT recipe_id) AS n FROM tradeskill_recipe_entries WHERE id BETWEEN 1790000000 AND 1799999999",
+        "SELECT COUNT(*) AS n FROM tradeskill_recipe_entries e LEFT JOIN items i ON i.id=e.item_id "
+        f"WHERE (e.recipe_id {fork} OR e.id BETWEEN 1790000000 AND 1799999999) AND e.item_id>=1000 AND i.id IS NULL",
+        f"SELECT COUNT(*) AS n FROM lootdrop d WHERE d.id {fork} AND NOT EXISTS "
+        "(SELECT 1 FROM lootdrop_entries e JOIN items i ON i.id=e.item_id WHERE e.lootdrop_id=d.id)",
+        f"SELECT COUNT(*) AS n FROM loottable_entries t LEFT JOIN lootdrop d ON d.id=t.lootdrop_id WHERE t.lootdrop_id {fork} AND d.id IS NULL",
+        "SELECT COUNT(*) AS n FROM merchantlist m LEFT JOIN items i ON i.id=m.item WHERE m.slot>=400 AND m.merchantid BETWEEN 202156 AND 202430 AND i.id IS NULL",
+        "ROLLBACK",
+    ])
+    require(content[-7:], ["6073", "0", "8163", "0", "0", "0", "0"], "level 80 to 85 content")
+    print("6,073 armor recipes and 8,163 rewired ones complete, drop lists and merchants resolve", flush=True)
 
     changed = session([
         "START TRANSACTION",

@@ -87,6 +87,18 @@ server database connection (a separate content database is not supported).
 | `2026_12_17_loping_vrald_task.sql` | F115 | Fits Vrald's Lost Brother (302000, 21 steps) in 20: the loot step for Wegar's Last Words becomes the hand-in to Vrald, and the unloaded 21st step goes. |
 | `2026_12_17_soke_icecore_spawns.sql` | F27 | Adds the spawn points custom migration 234 gave Soke of Storms (Plane of Tactics) and Icecore (Plane of Nightmare), for a group that has none. |
 | `2026_12_19_utenka_trial.sql` | Utenka | Repairs task 600272 in Crescent Reach for the active numeric Lua giver. |
+| `2026_12_21_pet_definitions.sql` | F138 | Adds the missing pet definitions and Beastlord warder appearances. |
+| `2026_12_22_armor_part_drops.sql` | F143 | Adds the armor essences to 96 named monsters and one clay material to each Underfoot zone. Skips a monster that already drops an essence. |
+| `2026_12_22_crafting_ingredients.sql` | F151 | Sells 52 ingredients at two Plane of Knowledge historians and adds 30 to global loot. |
+| `2026_12_22_crystallos_raid_chests.sql` | F146 | Gives the ten Crystallos chests their own loot tables, while they still point at the release's wrong ones. |
+| `2026_12_22_missing_spell_vendors.sql` | F147 | Sells 63 spells and tomes at the Plane of Knowledge class merchants. |
+| `2026_12_22_recipe_containers.sql` | F150 | Adds container rows to 8,163 imported recipes that have none, and switches off 55 unusable copies. |
+| `2026_12_22_seeds_armor_recipes.sql` | F142 | Adds 5,184 Seeds armor recipes. |
+| `2026_12_22_seeds_raid_chests.sql` | F145 | Adds official loot to the 20 Seeds raid chests. |
+| `2026_12_22_underfoot_armor_recipes.sql` | F141 | Adds 889 Underfoot armor and template recipes. |
+| `2026_12_22_underfoot_raid_chests.sql` | F144 | Adds official loot to the 19 Underfoot raid chests and unlinks the release's stand-ins. |
+
+F141 to F151 are described together under "Level 80 to 85 content".
 
 Back up a stopped profile before installing a matched build and scripts.
 `start-servers.bat` now waits for `world.exe database:updates` and the cache
@@ -127,9 +139,9 @@ logic. They run the fork's own files against mocks:
 | Folder | Covers | Needs |
 |--------|--------|-------|
 | `lua/` | Lost Lumpling, Spy Reports and Frostfell, F05 (the Charm of Lore's scale), F13, F23, F26 (with the key and lock), F27/F100 (with the Bold's challenger), F36, F39, F48, F57, F67, F98, F99, F111, F114-F117 (F115 with Vrald's hand-ins), F120, F121, F125, F132-F136 (`eqmock.lua` stands in for the quest API) | `luajit`, `lua5.1`, `lua5.4` or `lua` (or `--lua PATH`, or `FORK_FIXTURES_LUA`) |
-| `perl/` | F05, F15 (Morvain), F70/F124 (the Nights of the Dead tasks), F73, F112 (with F77/F82), F113, F122 (all six ancestors), Arias and Haliax, F125 (Tenish, Kimem Saydel, the guild summons, the Elder Priest of Discord), F135 (new Toxxulia's player script) | `perl` |
+| `perl/` | F05, F15 (Morvain), F70/F124 (the Nights of the Dead tasks), F73, F112 (with F77/F82), F113, F122 (all six ancestors), Arias and Haliax, F125 (Tenish, Kimem Saydel, the guild summons, the Elder Priest of Discord), F135 (new Toxxulia's player script), F139 (the Void loremasters), F148/F149 (the rune and gem trades) | `perl` |
 | `cpp/` | Bot snapshot and data bucket failure handling, strict transactions on a shared connection (`DBcore`), F19 (`CheckAugmentSocket`), F38/F79/F70 (`NPC::CheckHandin`), F44 (`aa_preview.h`), F131 (`ItemInstance` scaling), compiled on their own from the server source | `g++` or `clang++` (C++20) |
-| `sql/` | Every fork SQL file on the release rows it changes, with its check query: F05, F26, F27, F70, F115, F122, F123, F133, Utenka and F138. The files are split the way the server splits them (F137) | Python's `sqlite3` |
+| `sql/` | Every fork SQL file on the release rows it changes, with its check query: F05, F26, F27, F70, F115, F122, F123, F133, Utenka, F138, and F141 to F147, F150 and F151 with upstream adding the same content later. The files are split the way the server splits them (F137) | Python's `sqlite3` |
 
 ```
 python3 tools/fork_fixtures/run_fixtures.py
@@ -279,6 +291,75 @@ A fixture whose toolchain is missing is SKIPPED. Inspect the summary for skips b
 | F136 | `necropolis/encounters/vesthon.lua`, `necropolis/#Hsagra-s_Shade.lua` | The bard 1.5 event cooldowns (`drac_cooldown`, `hsagra_cooldown`) were set with option 0, for that one NPC, and `player.lua`, which checks them before respawning the events, cannot see an NPC-only global, so the events could be restarted at once. | Option 3 (every NPC and player in the zone), still for 20 minutes. |
 | F137 | `Release-NMS-Server/common/database/database_update.cpp`, `common/database/fork_data_fixes.inc` and `utils/sql/fork_verify.sql` (both generated), `utils/scripts/generate_fork_data_fixes.py` (new) | The fork SQL files were one-off scripts to run by hand, outside the migration sequence, so a normal install or update never applied them: a new database, a re-imported one or an existing profile kept the bugs they fix (Astra, round 12). | World applies every file in `utils/sql/fork/` after the core, custom and bot migrations on each database update check and logs each file's read-only check (see "Database changes"). It takes no version number, so no upstream migration can collide with it. Server change: rebuild world. |
 | F138 | `utils/sql/fork/2026_12_21_pet_definitions.sql`, `tools/fork_fixtures/sql/test_pet_definitions.py` | The December 1 database has spells and NPC templates but empty `pets` and `pets_beastlord_data` tables. This breaks Cavorting Bones, Mircyl's Animation and Beastlord warders. | Restore missing definitions during normal database updates. Rebuild world. No changes to player saves or client assets. |
+| F139 | `plugins/NMS_sod_utils.pl` (`SodLoremaster`) | "reclaim" at the Void loremasters scribed every class's Rank III lore of the unlocked tiers, up to 768 spells, whatever the character's classes, and put the 87 combat abilities in the spell book, where they cannot be used. It worked at all only since F06. The generated lists also miss 25 spells whose names end in "Rk.III" or "Rk III", 21 of them Bard songs. | Only spells one of the character's classes gets, at any level, as scrolls allow here. Combat abilities are trained, not scribed. "reclaim" first strikes the misplaced entries from the book, and the hail counts the character's own spells. The 25 are added by level (`%SOD_RK3_MISSED`; the generated file is untouched). |
+| F140 | `zone/effects.cpp` (`Client::TrainDiscipline`) | A character whose base class is Wizard, Enchanter, Magician or Necromancer could learn no tome, even one for their second or third class. | The base-class refusal applies only with multiclassing off; the item and spell checks after it already look at every class. Server change: rebuild zone. |
+| F141 | `utils/sql/fork/2026_12_22_underfoot_armor_recipes.sql` (new) | The release has the seven Underfoot class armor sets (levels 80 to 85) and sells the bonding agents, but no recipe makes a piece or one of the templates. | 889 recipes: 49 Vanadium and Immaculate templates, 784 pieces, 56 wrist swaps. See "Level 80 to 85 content" below. |
+| F142 | `utils/sql/fork/2026_12_22_seeds_armor_recipes.sql` (new) | Zebuxoruk sells the cocoons, tineas, cells and vortexes of the Seeds class armor, but no recipe uses them. | 5,184 recipes: three tiers in group and raid versions, wrist and essence swaps, and the vortexes that undo a step. |
+| F143 | `utils/sql/fork/2026_12_22_armor_part_drops.sql` (new) | 30 of the 40 Seeds essences and 27 of the 49 Underfoot clays dropped nowhere. | Essences on the 96 named monsters of the drop lists that spawn here without one; one clay material per Underfoot zone as global loot. |
+| F144 | `utils/sql/fork/2026_12_22_underfoot_raid_chests.sql` (new) | The 19 Underfoot raid chests gave their currency and stand-ins: level 90 gear nobody can wear, or Seeds armor. | The 254 official items, raid clay, Cosgrove shards and balls, and rarely a Heart weapon. The stand-ins go only while they are the release's own. |
+| F145 | `utils/sql/fork/2026_12_22_seeds_raid_chests.sql` (new) | The 20 Seeds raid chests gave a Chronobine and a vendor piece or two. No raid item, hard-mode item or raid essence dropped, so the raid armor could not be made. | The 202 raid items, the 65 hard-mode items and the raid essences, on top of what was there. |
+| F146 | `utils/sql/fork/2026_12_22_crystallos_raid_chests.sql` (new), `crystallos/446212.lua`, `446213.lua`, `lua_modules/sof_crystallos_raid.lua` | Nine Crystallos chests used the loot tables of clockwork monsters in another zone, and Kerafyrm's pointed at a table that does not exist. Zeixshi`Kar spawned Vyskudra's chest, and Vyskudra the Brood Mother's. | Each chest gets its own table with the official items, and both dragons their own chest. |
+| F147 | `utils/sql/fork/2026_12_22_missing_spell_vendors.sql` (new) | 63 Rank I spells and tomes had no source, 57 of them the Underfoot ones of levels 83 to 85. | The Plane of Knowledge class merchants sell them, in slots 400 and up. |
+| F148 | `ashengate/406000.pl` (new) | Glowing Obsidian Runes drop all over The Serpent's Spine, but Kalim`Kar the Gold had no script, and 150 Rank III spells of levels 71 to 75 had no source. | One rune gives the next spell of the class the player names. He keeps no rune he cannot repay. |
+| F149 | `brellsrest/480104.pl` (new) | All 57 Trade-In Gems (Rank II, levels 83 to 85) drop in Underfoot, but Holdegar Bairdun had no script. | Each gem becomes its scroll or tome, stacks included. |
+| F150 | `utils/sql/fork/2026_12_22_recipe_containers.sql` (new) | Upstream's recipe import left 19,701 enabled recipes without a container row. The server finds recipes only through their container, so players could not search or make them, and 55 copies also made the server refuse 47 working recipes in carried kits. | Containers for the 8,163 complete, unambiguous ones of Underfoot's time or earlier; the 55 copies are switched off. |
+| F151 | `utils/sql/fork/2026_12_22_crafting_ingredients.sql` (new) | 82 ingredients with no source stopped about 5,600 otherwise complete recipes. | 52 go to the cultural historians in the Plane of Knowledge; 23 worn research papers and 7 raw hides drop from monsters of the right level. |
+
+### Level 80 to 85 content (F139 to F151)
+
+The release has the items, monsters and merchants for levels 80 to 85, but little of it
+connects. Tracing every drop, merchant, quest and recipe in the December 1 database, a
+player could get 1,037 of the 8,031 wearable items that need level 80 to 85, and finish
+18,697 recipes. With these files it is 4,426 items and 33,088 recipes. That is a count
+over the data and the server's own matching rules, not a play test.
+
+**Where the numbers come from.** Underfoot formulas: the in-game book Bonding of
+Cosgrove Clay and Armor and the Allakhazam guide; template amounts and trivials follow
+the same slots of the release's Palladium and Exotic templates. Seeds formulas: the
+Allakhazam guide and item notes, and Rasper's Realm. Raid items: Rasper's Realm. Spell
+merchants, and the rune and gem trades: the RoF2 project's notes on original sources.
+How often things drop is this fork's choice.
+
+**Rates to tune.** They are `probability` (and `multiplier`, the number of picks) in
+`loottable_entries`, for these `lootdrop_id` values. A changed rate stays changed.
+
+| `lootdrop_id` | What | Now |
+|---------------|------|-----|
+| 1710000011 to 1710000035 | one essence from a Seeds named monster | 33 percent |
+| 1710000101 to 1710000104 | one clay from any Underfoot monster of level 82 and up | 2 percent |
+| 1710000201, 1710000202 | a worn research paper from monsters, a raw hide from animals | 2 and 5 percent |
+| 1710001000 to 1710001999 | Underfoot raid chests | 4 items, 4 clays, and extras |
+| 1710003000 to 1710003999, 1710000041 to 1710000055 | Seeds raid chests, raid essences | 2 to 4 items, 2 essences, one more of each kind in hard mode |
+| 1710002000 to 1710002999 | Crystallos chests | 2 items, 3 from Kerafyrm |
+
+**IDs.** Upstream numbers its rows explicitly, and its next recipe rows would collide
+with anything numbered automatically here, so these files use their own block:
+1710000000 to 1719999999 for recipes, loot tables, lootdrops and global loot,
+1720000000 to 1779999999 for the recipe rows, 1790000000 on for the added containers,
+and merchant slots 400 and up. Upstream's automatic numbers now continue above that,
+so a later fork file needs a block below 1710000000.
+
+**When upstream adds the same content.** A recipe of ours goes when an enabled upstream
+recipe makes the same product from the same ingredients in a container. An essence or a
+raid chest goes back to upstream when it gets its own there, a spell or ingredient a
+merchant already sells is not added, and a recipe that has a container is not touched.
+World logs how many rows that changed. One thing to watch: `merchantlist` allows an item
+once per merchant, so a migration that adds one of ours to the same merchant without a
+`NOT EXISTS` or `IGNORE` would stop. Upstream's recent ones have it. If it happens,
+delete our row (slot 400 or higher) and run the update again.
+
+**Good to know.** To switch a recipe off set `enabled = 0`; a deleted one returns. Crafted
+pieces come out at the top item tier, as all crafted gear does here. The templates keep
+their official trivials (488 to 515), so at skill 300 they succeed about half the time
+with the mastery abilities and rarely without. The recipe window leaves out recipes more
+than 50 above the crafter's skill until they have been made once, so the first of each
+goes into the forge or sewing kit by hand.
+
+**Left for later.** The Secrets of Faydwer core and Prismatic armor (six vendor containers,
+no recipes); the cultural armor of levels 75 to 85 (Elegant and Stalwart), which still
+lacks the racial patterns, the ancestral armor they are made from and most treated
+metals; 1,344 imported recipes that share an ingredient list with another one, mostly
+jewelry and arrows; and the imported recipes of House of Thule and later.
 
 ### Pet data provenance and upgrade checks
 

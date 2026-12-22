@@ -962,6 +962,58 @@ FIXES = [
         required(S + "utils/sql/fork/2026_12_21_pet_definitions.sql", r"INSERT INTO pets_beastlord_data"),
         exists("tools/fork_fixtures/sql/test_pet_definitions.py"),
     ]),
+    ("F139", "Void loremasters teach only the character's own Rank III lore, and the 25 spells the lists miss", [
+        required(P + "NMS_sod_utils.pl", r"sub _sod_rk3_usable"),
+        required(P + "NMS_sod_utils.pl", r"next unless _sod_rk3_usable\(\$sid, \$class_bits\);"),
+        required(P + "NMS_sod_utils.pl", r"->TrainDiscBySpellID\(\$sid\)"),
+        required(P + "NMS_sod_utils.pl", r"%SOD_RK3_MISSED = \("),
+    ]),
+    ("F140", "Multiclass characters with a caster base class can learn tomes", [
+        required(S + "zone/effects.cpp", r"!RuleB\(Custom, MulticlassingEnabled\) &&\s*\(\s*player_class == Class::Wizard"),
+        absent(S + "zone/effects.cpp", r"\n\tif \(player_class == Class::Wizard \|\|"),
+    ]),
+    ("F141", "Underfoot class armor and template recipes", [
+        required(S + "utils/sql/fork/2026_12_22_underfoot_armor_recipes.sql", r"INSERT INTO tradeskill_recipe_entries"),
+    ]),
+    ("F142", "Seeds of Destruction class armor recipes", [
+        required(S + "utils/sql/fork/2026_12_22_seeds_armor_recipes.sql", r"INSERT INTO tradeskill_recipe_entries"),
+    ]),
+    ("F143", "Armor essences and clay have a source", [
+        required(S + "utils/sql/fork/2026_12_22_armor_part_drops.sql", r"INSERT INTO global_loot"),
+    ]),
+    ("F144", "Official loot in the Underfoot raid chests", [
+        required(S + "utils/sql/fork/2026_12_22_underfoot_raid_chests.sql", r"INSERT INTO loottable_entries"),
+    ]),
+    ("F145", "Official loot in the Seeds raid chests", [
+        required(S + "utils/sql/fork/2026_12_22_seeds_raid_chests.sql", r"INSERT INTO loottable_entries"),
+    ]),
+    ("F146", "Crystallos chests have their own loot, and each dragon spawns its own chest", [
+        required(S + "utils/sql/fork/2026_12_22_crystallos_raid_chests.sql", r"UPDATE npc_types"),
+        absent(Q + "crystallos/446212.lua", r"CHEST = 446267\b"),
+        required(Q + "crystallos/446212.lua", r"CHEST = 446266\b"),
+        absent(Q + "crystallos/446213.lua", r"CHEST = 446268\b"),
+        required(Q + "crystallos/446213.lua", r"CHEST = 446267\b"),
+    ]),
+    ("F147", "The Rank I spells nothing gave out are sold", [
+        required(S + "utils/sql/fork/2026_12_22_missing_spell_vendors.sql", r"INSERT INTO merchantlist"),
+    ]),
+    ("F148", "Kalim`Kar the Gold trades runes for level 71 to 75 Rank III spells", [
+        required(Q + "ashengate/406000.pl", r"my \$RUNE = 52676;"),
+        review_if_present([Q + "ashengate/Kalim`Kar_the_Gold.*", Q + "ashengate/406000.lua", Q + "ashengate/v2*/406000.*"], r"\S",
+                          "upstream added its own script for Kalim`Kar the Gold; keep one"),
+    ]),
+    ("F149", "Holdegar Bairdun opens Trade-In Gems", [
+        required(Q + "brellsrest/480104.pl", r"SummonItem\(\$gem \+ 6000\)"),
+        review_if_present([Q + "brellsrest/#Holdegar_Bairdun.*", Q + "brellsrest/480104.lua"], r"\S",
+                          "upstream added its own script for Holdegar Bairdun; keep one"),
+    ]),
+    ("F150", "Imported recipes have their containers", [
+        required(S + "utils/sql/fork/2026_12_22_recipe_containers.sql", r"SELECT 1790000000 \+ 10 \* \(r\.id - 927865\)"),
+    ]),
+    ("F151", "The missing crafting ingredients have a source", [
+        required(S + "utils/sql/fork/2026_12_22_crafting_ingredients.sql", r"INSERT INTO global_loot"),
+        exists("tools/fork_fixtures/sql/test_level85_content.py"),
+    ]),
 ]
 
 
