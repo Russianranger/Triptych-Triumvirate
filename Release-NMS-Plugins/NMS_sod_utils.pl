@@ -822,6 +822,23 @@ my %SOD_RK3_TIER_FLAG = (
     6 => ['discord-tower'],
 );
 
+# Rank III spells the generated lists miss: their names end in "Rk.III" or
+# "Rk III" instead of "Rk. III". 21 Bard songs from Seeds, and Hungry Flames,
+# Ravenous Flames, Healing Counterbias and Arcane Distillect.
+my %SOD_RK3_MISSED = (
+    3 => [14736, 18002, 18005, 18008, 18047, 18050],
+    4 => [18011, 18014, 18017, 18020, 18041, 18044, 18053, 18056, 18062, 19901],
+    5 => [18023, 18029, 18065],
+    6 => [18032, 18038, 18068, 18074, 18803, 22654],
+);
+
+sub _sod_rk3_spells {
+    my ($tier) = @_;
+    my %seen;
+    return grep { !$seen{$_}++ }
+        (@{$SOD_RK3_TIERS{$tier} || []}, @{$SOD_RK3_MISSED{$tier} || []});
+}
+
 sub _sod_rk3_tier_unlocked {
     my ($client, $tier) = @_;
     my $flags = $SOD_RK3_TIER_FLAG{$tier} or return 0;
@@ -863,7 +880,7 @@ sub SodLoremaster {
     # command. Nobody can cast them from the book, so striking them is safe.
     my @misplaced;
     foreach my $tier (@tiers) {
-        foreach my $sid (@{$SOD_RK3_TIERS{$tier}}) {
+        foreach my $sid (_sod_rk3_spells($tier)) {
             next unless $client->HasSpellScribed($sid);
             push @misplaced, $sid if quest::IsDiscipline($sid)
                 || !_sod_rk3_usable($sid, $class_bits);
@@ -885,7 +902,7 @@ sub SodLoremaster {
         my ($scribed, $trained, $no_page, $no_room) = (0, 0, 0, 0);
         foreach my $tier (@tiers) {
             next unless _sod_rk3_tier_unlocked($client, $tier);
-            foreach my $sid (@{$SOD_RK3_TIERS{$tier}}) {
+            foreach my $sid (_sod_rk3_spells($tier)) {
                 next unless _sod_rk3_usable($sid, $class_bits);
                 if (quest::IsDiscipline($sid)) {
                     next if $client->HasDisciplineLearned($sid);
@@ -926,7 +943,7 @@ sub SodLoremaster {
     # hail: per-tier report, counting only the character's own classes
     foreach my $tier (sort { $a <=> $b } keys %SOD_RK3_TIER_FLAG) {
         my ($count, $known) = (0, 0);
-        foreach my $sid (@{$SOD_RK3_TIERS{$tier} || []}) {
+        foreach my $sid (_sod_rk3_spells($tier)) {
             next unless _sod_rk3_usable($sid, $class_bits);
             $count++;
             $known++ if quest::IsDiscipline($sid)

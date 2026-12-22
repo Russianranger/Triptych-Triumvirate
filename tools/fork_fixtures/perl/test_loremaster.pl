@@ -38,6 +38,11 @@ package main;
 ok("the real data file holds 768 spells in six tiers",
    keys(%plugin::SOD_RK3_TIERS) == 6 && 768 == eval { my $n = 0; $n += @$_ for values %plugin::SOD_RK3_TIERS; $n });
 
+{ my %n; $n{$_}++ for map { plugin::_sod_rk3_spells($_) } 1 .. 6;
+  ok("25 spells the generated lists miss are added, each taught once", keys(%n) == 793 && !grep { $_ > 1 } values %n);
+  my %t; for my $tier (1 .. 6) { $t{$_} = $tier for plugin::_sod_rk3_spells($tier) }
+  ok("the Bard's Seeds songs sit in the tiers of their levels", $t{18002} == 3 && $t{18011} == 4 && $t{18023} == 5 && $t{18074} == 6); }
+
 # Class indexes: Warrior 0, Cleric 1, Wizard 11.
 %plugin::SOD_RK3_TIERS = (1 => [101, 102, 103, 104, 105], 2 => [201, 202]);
 %SPELL = (
