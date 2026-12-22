@@ -1,0 +1,156 @@
+name: Publish the December 22 fresh database
+on:
+  push:
+    branches: ['release/database-2026-12-22']
+permissions:
+  contents: read
+concurrency:
+  group: triptych-db-20261222
+  cancel-in-progress: false
+env:
+  TAG: release-2026-12-22
+  TITLE: Triptych database, December 22, 2026
+  MAIN_SHA: 7436b37d9df00296afc736966f148857616cd7f1
+jobs:
+  publish:
+    name: Verify and publish release-peq.zip
+    if: github.repository == 'Russianranger/Triptych-Triumvirate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Release-NMS-Server/utils/sql/fork_verify.sql
+      - name: Confirm the release source and the absence of an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$api/commits/main" --jq .sha)" = "$MAIN_SHA"
+          gh api "$api/git/matching-refs/tags/$TAG" | jq -e 'all(.[]; .ref != ("refs/tags/"+env.TAG))'
+          gh api --paginate "$api/releases?per_page=100" --jq '.[].tag_name' > existing-tags.txt
+          if grep -Fxq "$TAG" existing-tags.txt; then echo "::error::Release already exists"; exit 1; fi
+      - name: Transfer the original archive without committing the database to a branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          while read -r sha; do
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/git/blobs/$sha" | jq -er '.content' | base64 --decode > "$RUNNER_TEMP/db.part"
+            test "$(git hash-object "$RUNNER_TEMP/db.part")" = "$sha"
+            cat "$RUNNER_TEMP/db.part" >> release-peq.zip
+          done <<'BLOBS'
+          d6323cf4c9741ab44ce98ed8b3d481393275c400
+          851faf51f95e5e6af5dbc2a5cfd5edbcd1eb9ef4
+          bfb14c08e4bb0666ed7ce2a48f56bff2eb3e51ce
+          76d44d2c81256b154024e61e2fd329a62d1b232e
+          188b91597700776a2c1806d38e7114e4ca44d3d1
+          7a68e9b00f43eb32b3c56557c51e52aceccf202e
+          1c5daef4f104b40845479375bc3af036f8369fed
+          a8d9f46f30774b5a0719b486d672945fee4f4aeb
+          66f392c7af37f25df080c7de7924947be3a7633b
+          b6fd6fbe3e0086b901998abca84864e19f04938b
+          0281b5d8065a4872a610fa74d3fa2418ae6dbde6
+          385e42fbbc7da538668e18a76d6500daf084e4f7
+          4f181a3c85048c7023abdeef016567f3e6fff355
+          bc5eb7e471f41c484510737335b78dcd99196bc8
+          ea9bfae1a4026a4d9fd0486662a24eec17e16294
+          91cdaa45dfd5f41999755c164507c51adf9cb815
+          4e2c67c4c38caed3557ce1fb546fe225f548af81
+          BLOBS
+          echo "480c5099815e5ab9d5e25e8461dbf3e6d2b4db6a14a855e94d9d04873f13d020  release-peq.zip" | sha256sum -c -
+          echo "RnJlc2ggd29ybGQgZGF0YWJhc2UgZm9yICoqbmV3IGluc3RhbGxzKiouIEl0IGlzIHVwc3RyZWFtJ3MgYHJlbGVhc2UtMjAyNi0xMi0wMWAgd2l0aCBldmVyeSBkYXRhYmFzZSByZXBhaXIgb2YgdGhpcyBmb3JrIGFscmVhZHkgaW4gaXQsIG1hZGUgd2l0aCB0aGUgc2VydmVyIGZyb20gYG1haW5gIGF0IDc0MzZiMzdkLgoKKipBbiBleGlzdGluZyB3b3JsZCBkb2Vzbid0IG5lZWQgdGhpcyBmaWxlLioqIFdvcmxkIG1ha2VzIHRoZSBzYW1lIHJlcGFpcnMgYnkgaXRzZWxmIHdoZW4gdGhlIHNlcnZlciBzdGFydHMuIEltcG9ydGluZyB0aGlzIGZpbGUgcmVwbGFjZXMgdGhlIHdvcmxkLCBpbmNsdWRpbmcgaXRzIGNoYXJhY3RlcnMuCgojIyBXaGF0IGlzIGRpZmZlcmVudCBmcm9tIHVwc3RyZWFtJ3MgRGVjZW1iZXIgMSBmaWxlCgotICoqQWxsIDIxIHJlcGFpcnMgdXAgdG8gRjE1NSBhcmUgaW4gaXQ6KiogcGV0cywgbGV2ZWwgODAgdG8gODUgYXJtb3IgcmVjaXBlcywgcmFpZCBsb290LCBzcGVsbHMsIGNyYWZ0aW5nIGluZ3JlZGllbnRzIGFuZCBxdWVzdHMuIFtGT1JLX0ZJWEVTLm1kXShodHRwczovL2dpdGh1Yi5jb20vUnVzc2lhbnJhbmdlci9UcmlwdHljaC1Ucml1bXZpcmF0ZS9ibG9iL21haW4vRk9SS19GSVhFUy5tZCkgZGVzY3JpYmVzIGVhY2ggb25lLgotICoqTWVyY2hhbnRzIGtlZXAgd2hhdCBwbGF5ZXJzIHNlbGwgdGhlbSoqIHVudGlsIHRoZSBzZXJ2ZXIgcmVzdGFydHMuIFRoZSB0YWJsZSBmb3IgdGhhdCB3YXMgbWlzc2luZy4gVHdvIG1vcmUgdGFibGVzIGhhdmUgdGhlaXIgY3VycmVudCBsYXlvdXQuCi0gKipUaGUgaW1wb3J0IHdvcmtzIGFzIGRvY3VtZW50ZWQuKiogVXBzdHJlYW0ncyBmaWxlIHN0b3BzIHdpdGggYSBzeW50YXggZXJyb3IgaW4gaXRzIGZpcnN0IGxpbmVzLgotICoqTGVmdG92ZXJzIG9mIHRoZSBvcmlnaW5hbCBzZXJ2ZXIgYXJlIGdvbmU6Kiogc2F2ZWQgc3Bhd25zLCBvbGQgaW5zdGFuY2UgZGF0YSwgaXRlbXMgaW4gY29udGFpbmVycywgbG9naW4gcmVnaXN0cmF0aW9ucyBhbmQgZG9uYXRpb24gY291bnRzLiBUaGUgc3VuZGlhbCBpbiB0aGUgUGxhbmUgb2YgVGltZSBpcyBsb2NrZWQgYWdhaW4gdW50aWwgYSByYWlkIGZpbmlzaGVzIHRoZSB6b25lLgotICoqRm91ciBydWxlcyB1c2UgdGhlIHNlcnZlcidzIG93biBkZWZhdWx0cyBhZ2FpbjoqKiBgQ3VzdG9tOkFic29sdXRlUGV0TGltaXRgIGlzIDkgaW5zdGVhZCBvZiAxNSwgYW5kIGBDdXN0b206U3RhcnZhdGlvbkRlYXRoYCwgYEN1c3RvbTpOUENXZWFwb25Nb2RlbFByb2NzYCBhbmQgYEN1c3RvbTpCYXphYXJFeGlsZVVuYXV0aGVkQ2xpZW50c2AgYXJlIG9mZi4KCiMjIEluc3RhbGwKCmBgYAp0YXIgLXhmIHJlbGVhc2UtcGVxLnppcAptYXJpYWRiIC11IHJvb3QgPCByZWxlYXNlLXBlcS5zcWwKYGBgCgpUaGlzIGNyZWF0ZXMgdGhlIGRhdGFiYXNlIGByZWxlYXNlX3BlcWAuIEl0IG5lZWRzIE1hcmlhREIgMTAuMTAgb3IgbmV3ZXIgKE15U1FMIGNhbid0IHJlYWQgaXQpIGFuZCBhIHNlcnZlciBidWlsdCBmcm9tIGBtYWluYCBhdCA3NDM2YjM3ZCBvciBsYXRlci4KCkJvdHMgYXJlIG9mZiwgYXMgaW4gdXBzdHJlYW0ncyBmaWxlLiBUbyB1c2UgdGhlbSwgcnVuIGB3b3JsZCBib3RzOmVuYWJsZWAuIERvbid0IHN3aXRjaCB0aGUgcnVsZSBvbiBieSBoYW5kOiBXb3JsZCB0aGVuIHN0b3BzIGF0IHN0YXJ0dXAsIGJlY2F1c2UgdGhlIGJvdCB0YWJsZXMgYXJlIG1pc3NpbmcuCgojIyBDaGVja2VkCgotIFdvcmxkIGZpbmRzIG5vdGhpbmcgdG8gcmVwYWlyLgotIEFsbCA0OTkgem9uZXMgc3RhcnQgd2l0aG91dCBhbiBlcnJvciBpbiB0aGUgbG9nLiBXaXRoIHVwc3RyZWFtJ3MgZmlsZSBpdCBpcyA2OCBlcnJvcnMgcGVyIHpvbmUuCi0gRXZlcnkgcGV0IHNwZWxsIGFuZCBwZXQgQUEgdXAgdG8gbGV2ZWwgODUgc3VtbW9ucyBpdHMgcGV0LgotIEFsbCAxNCwyMzYgcmVjaXBlcyB0aGlzIGZvcmsgYWRkZWQgb3IgcmVwYWlyZWQgZ2l2ZSB0aGUgcmlnaHQgcHJvZHVjdC4KClRoZXNlIGNoZWNrcyByYW4gd2l0aCB0aGUgcmVhbCBzZXJ2ZXIgcHJvZ3JhbXMgb24gTGludXgsIG5vdCB3aXRoIGEgZ2FtZSBjbGllbnQuCgp8IHwgfAp8IC0tLSB8IC0tLSB8CnwgVmVyc2lvbnMgfCBzZXJ2ZXIgOTMzMywgY3VzdG9tIDUzNiB8CnwgU0hBLTI1NiBvZiByZWxlYXNlLXBlcS56aXAgfCBgNDgwYzUwOTk4MTVlNWFiOWQ1ZTI1ZTg0NjFkYmYzZTZkMmI0ZGI2YTE0YTg1NWU5NGQ5ZDA0ODczZjEzZDAyMGAgfAp8IFNIQS0yNTYgb2YgcmVsZWFzZS1wZXEuc3FsIHwgYGUzNmU0ZGQxYjRmMTA4YjE5NTNkMDY0YWEzMDU1ZDcxOWRhYzUyNDUwYjQ2NmZmZjkzM2JjYzE5ZGE3MmNlZTBgIHwK" | base64 --decode > release-notes.md
+          echo "27252d95150f3a032c27cafd5cdd0200c39970baa61c4e0d4b9c9a5f961cc30c  release-notes.md" | sha256sum -c -
+          grep -Fq '480c5099815e5ab9d5e25e8461dbf3e6d2b4db6a14a855e94d9d04873f13d020' release-notes.md
+          mkdir "$RUNNER_TEMP/validate"
+          unzip -p release-peq.zip release-peq.sql > "$RUNNER_TEMP/validate/release-peq.sql"
+          echo "e36e4dd1b4f108b1953d064aa3055d719dac52450b466fff933bcc19da72cee0  $RUNNER_TEMP/validate/release-peq.sql" | sha256sum -c -
+      - name: Import the unmodified SQL into an isolated MariaDB and run the main branch checks
+        run: |
+          set -euo pipefail
+          cp Release-NMS-Server/utils/sql/fork_verify.sql "$RUNNER_TEMP/validate/"
+          docker run -d --name db22 --network none -e MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1 \
+            -v "$RUNNER_TEMP/validate:/verify:ro" mariadb:10.11 --skip-networking --local-infile=0 \
+            --max-allowed-packet=128M --innodb-buffer-pool-size=512M --innodb-flush-log-at-trx-commit=2 > /dev/null
+          trap 'docker rm -f db22 >/dev/null' EXIT
+          for i in {1..100}; do
+            if docker exec db22 sh -c 'grep -Eq "^(mariadbd|mysqld)$" /proc/1/comm && mariadb-admin ping --silent'; then break; fi
+            sleep 2
+          done
+          docker exec db22 sh -ec 'mariadb -u root < /verify/release-peq.sql'
+          docker exec db22 sh -ec 'mariadb -u root --batch --skip-column-names release_peq < /verify/fork_verify.sql' > unresolved.tsv
+          test ! -s unresolved.tsv
+          docker exec -i db22 mariadb -u root --batch --skip-column-names release_peq > actual.tsv <<'SQL'
+          SELECT version, bots_version, custom_version FROM db_version;
+          SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE();
+          SELECT (SELECT COUNT(*) FROM pets), (SELECT COUNT(*) FROM pets_beastlord_data),
+                 (SELECT COUNT(*) FROM tradeskill_recipe), (SELECT COUNT(*) FROM items);
+          SELECT (SELECT COUNT(*) FROM account)+(SELECT COUNT(*) FROM character_data)
+                +(SELECT COUNT(*) FROM inventory)+(SELECT COUNT(*) FROM login_accounts)
+                +(SELECT COUNT(*) FROM login_world_servers)+(SELECT COUNT(*) FROM zone_state_spawns)
+                +(SELECT COUNT(*) FROM object_contents)+(SELECT COUNT(*) FROM merchantlist_temp);
+          SQL
+          printf '9333\t0\t536\n449\n938\t16\t53311\t262960\n0\n' | diff -u - actual.tsv
+          echo 'Verified fresh-world counts and versions. All 21 content checks returned no pending repairs.'
+      - name: Check the package and pin the release to the reviewed main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -s release-notes.md
+          test "$(unzip -Z1 release-peq.zip)" = "release-peq.sql"
+          unzip -tq release-peq.zip
+          sha256sum release-peq.zip > expected.sha256
+          hash=$(cut -d' ' -f1 expected.sha256)
+          test "$hash" != '3908a260b68d2507d4a470bf1a29bf8ee7a3840943c3b66c5482280018a7e836'
+          echo "SHA256=$hash" >> "$GITHUB_ENV"
+          echo "SIZE=$(stat -c %s release-peq.zip)" >> "$GITHUB_ENV"
+      - name: Stage and verify the database and description before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$api/commits/main" --jq .sha)" = "$MAIN_SHA"
+          gh release create "$TAG" release-peq.zip --target "$MAIN_SHA" --repo "$GITHUB_REPOSITORY" \
+            --title "$TITLE" --notes-file release-notes.md --draft
+          gh api "$api/releases?per_page=100" | jq -e '
+            [.[]|select(.tag_name==env.TAG and .draft and .prerelease==false)]
+            | select(length==1) | .[0]' > draft.json
+          id=$(jq -er .id draft.json)
+          cat > validate.jq <<'JQ'
+          .name==env.TITLE and .tag_name==env.TAG and .prerelease==false and
+          (.target_commitish==env.MAIN_SHA or .target_commitish=="main") and
+          ((.body | gsub("\\r";"") | sub("\\n+$";"")) == ($notes | gsub("\\r";"") | sub("\\n+$";""))) and
+          (.assets | length)==1 and .assets[0].name=="release-peq.zip" and
+          .assets[0].state=="uploaded" and (.assets[0].size|tostring)==env.SIZE and
+          .assets[0].digest==("sha256:"+env.SHA256)
+          JQ
+          jq -e --rawfile notes release-notes.md -f validate.jq draft.json
+          test "$(gh api "$api/commits/main" --jq .sha)" = "$MAIN_SHA"
+          gh api --method PATCH "$api/releases/$id" -F draft=false -F prerelease=false -f make_latest=true > published.json
+          jq -e --rawfile notes release-notes.md -f validate.jq published.json
+          jq -e '.draft==false and .published_at!=null' published.json
+          jq -r '.html_url, .assets[0].browser_download_url, .assets[0].digest' published.json
+      - name: Download the public asset and compare the published bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$api/git/ref/tags/$TAG" --jq .object.sha)" = "$MAIN_SHA"
+          mkdir readback
+          for delay in 0 10 30 60; do
+            sleep "$delay"
+            if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern release-peq.zip --dir readback --clobber; then break; fi
+          done
+          (cd readback && sha256sum -c ../expected.sha256)
+          cmp release-peq.zip readback/release-peq.zip
+          echo "Release verified at $MAIN_SHA with SHA-256 $SHA256."
