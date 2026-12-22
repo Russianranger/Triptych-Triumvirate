@@ -1014,6 +1014,10 @@ FIXES = [
         required(S + "utils/sql/fork/2026_12_22_crafting_ingredients.sql", r"INSERT INTO global_loot"),
         exists("tools/fork_fixtures/sql/test_level85_content.py"),
     ]),
+    ("F152", "Imported items are not taken for item tiers in a combine", [
+        required(S + "zone/tradeskills.cpp", r"item_id >= 3000000"),
+        absent(S + "zone/tradeskills.cpp", r"BagSlots >= 10\) \? inst->GetItem\(\)->ID : inst->GetItem\(\)->ID % 1000000"),
+    ]),
 ]
 
 

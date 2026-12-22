@@ -62,9 +62,10 @@ connections. The checker rejects connection-dependent text casts in F05.
 World checks each file first. It skips a verified file, checks the table
 engines before a pending repair, and applies and verifies its writes inside a
 strict transaction. A failed statement, failed commit or failed verification
-after a coupled change stops the updater. Review any remaining warnings about
-customized or missing rows. To see the same
-without changing anything:
+after a coupled change stops the updater, and World does not start. So every INSERT
+in these files checks the key it writes, whatever rows are already there. Review any
+remaining warnings about customized or missing rows. To see the same without changing
+anything:
 
 ```
 mariadb -u <user> -p <database> < Release-NMS-Server/utils/sql/fork_verify.sql
@@ -140,7 +141,7 @@ logic. They run the fork's own files against mocks:
 |--------|--------|-------|
 | `lua/` | Lost Lumpling, Spy Reports and Frostfell, F05 (the Charm of Lore's scale), F13, F23, F26 (with the key and lock), F27/F100 (with the Bold's challenger), F36, F39, F48, F57, F67, F98, F99, F111, F114-F117 (F115 with Vrald's hand-ins), F120, F121, F125, F132-F136 (`eqmock.lua` stands in for the quest API) | `luajit`, `lua5.1`, `lua5.4` or `lua` (or `--lua PATH`, or `FORK_FIXTURES_LUA`) |
 | `perl/` | F05, F15 (Morvain), F70/F124 (the Nights of the Dead tasks), F73, F112 (with F77/F82), F113, F122 (all six ancestors), Arias and Haliax, F125 (Tenish, Kimem Saydel, the guild summons, the Elder Priest of Discord), F135 (new Toxxulia's player script), F139 (the Void loremasters), F148/F149 (the rune and gem trades) | `perl` |
-| `cpp/` | Bot snapshot and data bucket failure handling, strict transactions on a shared connection (`DBcore`), F19 (`CheckAugmentSocket`), F38/F79/F70 (`NPC::CheckHandin`), F44 (`aa_preview.h`), F131 (`ItemInstance` scaling), F140 (`Client::TrainDiscipline`), compiled on their own from the server source | `g++` or `clang++` (C++20) |
+| `cpp/` | Bot snapshot and data bucket failure handling, strict transactions on a shared connection (`DBcore`), F19 (`CheckAugmentSocket`), F38/F79/F70 (`NPC::CheckHandin`), F44 (`aa_preview.h`), F131 (`ItemInstance` scaling), F140 (`Client::TrainDiscipline`), F152 (`GetCombineItemID`), compiled on their own from the server source | `g++` or `clang++` (C++20) |
 | `sql/` | Every fork SQL file on the release rows it changes, with its check query: F05, F26, F27, F70, F115, F122, F123, F133, Utenka, F138, and F141 to F147, F150 and F151 with upstream adding the same content later. The files are split the way the server splits them (F137) | Python's `sqlite3` |
 
 ```
@@ -304,14 +305,22 @@ A fixture whose toolchain is missing is SKIPPED. Inspect the summary for skips b
 | F149 | `brellsrest/480104.pl` (new) | All 57 Trade-In Gems (Rank II, levels 83 to 85) drop in Underfoot, but Holdegar Bairdun had no script. | Each gem becomes its scroll or tome, stacks included. |
 | F150 | `utils/sql/fork/2026_12_22_recipe_containers.sql` (new) | Upstream's recipe import left 19,701 enabled recipes without a container row. The server finds recipes only through their container, so players could not search or make them, and 55 copies also made the server refuse 47 working recipes in carried kits. | Containers for the 8,163 complete, unambiguous ones of Underfoot's time or earlier; the 55 copies are switched off. |
 | F151 | `utils/sql/fork/2026_12_22_crafting_ingredients.sql` (new) | 82 ingredients with no source stopped about 5,600 otherwise complete recipes. | 52 go to the cultural historians in the Plane of Knowledge; 23 worn research papers and 7 raw hides drop from monsters of the right level. |
+| F152 | `zone/tradeskills.cpp` (`GetCombineItemID`) | At stations and in kits with fewer than ten slots the server reads only the last six digits of an ingredient's id, so that Enchanted and Legendary copies count as the base item. Upstream's imported items are numbered from 9,000,000 up, so 9011049 was read as item 11049 and the combine refused. 139 of the recipes in F150 use such items. | Only ids from 1,000,000 to 2,999,999 are read as tiers. Server change: rebuild zone. |
 
-### Level 80 to 85 content (F139 to F151)
+### Level 80 to 85 content (F139 to F152)
 
 The release has the items, monsters and merchants for levels 80 to 85, but little of it
 connects. Tracing every drop, merchant, quest and recipe in the December 1 database, a
 player could get 1,037 of the 8,031 wearable items that need level 80 to 85, and finish
-18,697 recipes. With these files it is 4,426 items and 33,088 recipes. That is a count
-over the data and the server's own matching rules, not a play test.
+18,697 recipes. With these files it is 4,426 items and 33,088 recipes.
+
+**How it was checked.** World and Zone were built from this branch and run on a copy of
+the December 1 database. World applied the files in a few seconds and found nothing to do
+the second time. Zone's own code made all 14,236 new and rewired recipes, at a station or
+in a kit, rolled every raid chest 400 times, fired the death event of the ten Crystallos
+bosses, and let test characters deal with Kalim`Kar, Holdegar Bairdun, a Void loremaster
+and the new tomes. That run is what found F152. No game client took part, so windows,
+messages and the raid fights themselves are untested.
 
 **Where the numbers come from.** Underfoot formulas: the in-game book Bonding of
 Cosgrove Clay and Armor and the Allakhazam guide; template amounts and trivials follow
@@ -329,15 +338,15 @@ How often things drop is this fork's choice.
 | 1710000101 to 1710000104 | one clay from any Underfoot monster of level 82 and up | 2 percent |
 | 1710000201, 1710000202 | a worn research paper from monsters, a raw hide from animals | 2 and 5 percent |
 | 1710001000 to 1710001999 | Underfoot raid chests | 4 items, 4 clays, and extras |
-| 1710003000 to 1710003999, 1710000041 to 1710000055 | Seeds raid chests, raid essences | 2 to 4 items, 2 essences, one more of each kind in hard mode |
+| 1710003000 to 1710003901, 1710000041 to 1710000055 | Seeds raid chests, raid essences | 2 to 4 items, 2 essences, one more of each kind in hard mode |
 | 1710002000 to 1710002999 | Crystallos chests | 2 items, 3 from Kerafyrm |
 
 **IDs.** Upstream numbers its rows explicitly, and its next recipe rows would collide
-with anything numbered automatically here, so these files use their own block:
-1710000000 to 1719999999 for recipes, loot tables, lootdrops and global loot,
-1720000000 to 1779999999 for the recipe rows, 1790000000 on for the added containers,
-and merchant slots 400 and up. Upstream's automatic numbers now continue above that,
-so a later fork file needs a block below 1710000000.
+with anything numbered automatically here, so these files use their own blocks from
+1710000000 up: recipes to 1715103032, lootdrops to 1710003901, loot tables to 1710002009,
+global loot to 1710000202, recipe rows from 1720000000 and added containers from
+1790000000. Merchant slots start at 400. A row added by hand gets the next number above
+these, and the files treat it as local. A later fork file needs a block below 1710000000.
 
 **When upstream adds the same content.** A recipe of ours goes when an enabled upstream
 recipe makes the same product from the same ingredients in a container. An essence or a
@@ -353,7 +362,8 @@ pieces come out at the top item tier, as all crafted gear does here. The templat
 their official trivials (488 to 515), so at skill 300 they succeed about half the time
 with the mastery abilities and rarely without. The recipe window leaves out recipes more
 than 50 above the crafter's skill until they have been made once, so the first of each
-goes into the forge or sewing kit by hand.
+goes into the forge or sewing kit by hand. The window also looks for the plain item only:
+an Enchanted or Legendary clay has to be combined by hand, in the kiln.
 
 **Left for later.** The Secrets of Faydwer core and Prismatic armor (six vendor containers,
 no recipes); the cultural armor of levels 75 to 85 (Elegant and Stalwart), which still
