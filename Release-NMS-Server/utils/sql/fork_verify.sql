@@ -550,6 +550,98 @@ SELECT d.id, d.name, 'empty drop list'
  WHERE d.id BETWEEN 1710003000 AND 1710003901
    AND NOT EXISTS (SELECT 1 FROM lootdrop_entries AS e WHERE e.lootdrop_id = d.id);
 
+-- 2026_12_22_swarm_pet_definitions.sql
+-- VERIFY (read-only): Pets still without a usable definition, then creatures
+-- that still carry the template's look. Local rows and customized NPCs count
+-- as done.
+SELECT 'F153 swarm pets and familiars' AS issue, COUNT(DISTINCT p.type) AS resolved, 228 AS expected
+  FROM pets p JOIN npc_types n ON n.id=p.npcID
+ WHERE p.petpower<=0 AND p.type IN (
+    'BardSwarmRk1','BardSwarmRk2','BardSwarmRk3','bardSwarmUpgrade1',
+    'bardSwarmUpgrade2','BestialAid2','BestialAid3','BestialAid4',
+    'BestialAid5','BestialAid6','BestialAid7','BLMSumSpirit',
+    'DALSkelGolin25','DarkSwarmRaven','DrakeSwarmL80','DruidSwarmNature1',
+    'DruidSwarmNature2','DruidSwarmNature3','DruidSwarmNature4','DruidSwarmNature5',
+    'DruidSwarmNature6','DruidSwarmNature7','DruidSwarmNature8','DruidSwarmNature9',
+    'DruSwarmPlant89Rk1','DruSwarmPlant89Rk2','DruSwarmPlant89Rk3','DruSwarmPlant94Rk1',
+    'DruSwarmPlant94Rk2','DruSwarmPlant94Rk3','DruSwarmPlant99Rk1','DruSwarmPlant99Rk2',
+    'DruSwarmPlant99Rk3','EarthBodyguardRk1','EarthBodyguardRk2','EarthBodyguardRk3',
+    'ElementalFrenzy','IOCleIssuance93Rk1','IOCleIssuance93Rk2','IOCleIssuance93Rk3',
+    'IOCleIssuance98Rk1','IOCleIssuance98Rk2','IOCleIssuance98Rk3','mageSwarm3',
+    'mageSwarm4','mageSwarm5','mageSwarm6','mageSwarm7',
+    'mageSwarm8','mageSwarm9','mageSwarm10','MagSwarmEx93Rk1',
+    'MagSwarmEx93Rk2','MagSwarmEx93Rk3','MagSwarmEx95Rk1','MagSwarmEx95Rk2',
+    'MagSwarmEx95Rk3','MagSwarmEx98Rk1','MagSwarmEx98Rk2','MagSwarmEx98Rk3',
+    'MagSwarmEx100Rk1','MagSwarmEx100Rk2','MagSwarmEx100Rk3','MagSwarmGuard90Rk1',
+    'MagSwarmGuard90Rk2','MagSwarmGuard90Rk3','MagSwarmGuard95Rk1','MagSwarmGuard95Rk2',
+    'MagSwarmGuard95Rk3','MagSwarmGuard100Rk1','MagSwarmGuard100Rk2','MagSwarmGuard100Rk3',
+    'MnkSwarmFist87Rk1','MnkSwarmFist87Rk2','MnkSwarmFist87Rk3','MnkSwarmFist100Rk1',
+    'MnkSwarmFist100Rk2','MnkSwarmFist100Rk3','NecroClickPet','NecSwarmScape89Rk1',
+    'NecSwarmScape89Rk2','NecSwarmScape89Rk3','NecSwarmScape94Rk1','NecSwarmScape94Rk2',
+    'NecSwarmScape94Rk3','NecSwarmScape99Rk1','NecSwarmScape99Rk2','NecSwarmScape99Rk3',
+    'NecSwarmSkel90','NecSwarmSkel95','NecSwarmSkel100','PhantasmalOpponent',
+    'RampagingServant','RancorousServant','RelentlessServant','RumblingServant',
+    'RuniousServant','RuthlessServant','ServantRo5','ServantRo6',
+    'ServantRo7','ServantRo8','ServantRo9','ServantRo10',
+    'ServantRo11','ServantRo12','ServantRo13','ServantRo14',
+    'ServantRo15','ServantRo16','SKSkeletonSwarm2','SKSkeletonSwarm3',
+    'SKSkeletonSwarm4','SporalizeMushroom','SumBearSpirit7','SumBearSpirit8',
+    'SumBearSpirit9','SumBearSpirit10','SumBearSpirit11','SumBearSpirit12',
+    'SumBearSpirit13','SumBearSpirit14','SumBearSpirit15','SumBearSpirit16',
+    'SumBearSpirit17','SumBearSpirit18','SumBearSpirit19','SumBearSpirit20',
+    'SumBearSpirit21','SumBearSpirit22','SumCelestialHost1','SumCelestialHost2',
+    'SumCelestialSpirit5','SumCelestialSpirit6','SumCelestialSpirit7','SumCelestialSpirit8',
+    'SumCelestialSpirit9','SumCelestialSpirit10','SumCelestialSpirit11','SumCelestialSpirit12',
+    'SumCelestialSpirit13','SumCelestialSpirit14','SumCelestialSpirit15','SumCelestialSpirit16',
+    'SumCelestialSpirit17','SumCelestialSpirit18','SumCelestialSpirit19','SumCelestialSpirit20',
+    'SumDireWolf2','SumDireWolf3','SumDireWolf4','SumDireWolf5',
+    'SumDireWolf6','SumDireWolf7','SumDireWolf8','SumDireWolf9',
+    'SumDireWolf10','SumDireWolf11','SumDireWolf12','SumDireWolf13',
+    'SumDireWolf14','SumEarthYael','SumFireSword2','SumFireSword3',
+    'SumFireSword4','SumFireSword5','SumFireSword6','SUMHammer1',
+    'SUMHammer2','SUMHammer3','SUMHammer4','SummonedEye95',
+    'SummonRangerWolf','SumPaladinHost1','SumPaladinHost2','SumPaladinHost3',
+    'SwarmPetBardFable09','SwarmPetBeastlordFable09','SwarmPetBerserkerFable09','SwarmPetDGPalProj',
+    'SwarmPetDGPalProj2','SwarmPetDGSKProj','SwarmPetDGSKProj2','SwarmPetMonkFable09',
+    'SwarmPetPaladinFable09','SwarmPetPlantRk1','SwarmPetPlantRk2','SwarmPetPlantRk3',
+    'SwarmPetRangerFable09','SwarmPetRogueFable09','SwarmPetShadowknightFable09','SwarmPetSkeleton',
+    'SwarmPetSwarmofDecay5','SwarmPetSwarmofDecay6','SwarmPetSwarmofDecay7','SwarmPetSwarmofDecay8',
+    'SwarmPetSwarmofDecay9','SwarmPetSwarmofDecay10','SwarmPetSwarmofDecay11','SwarmPetSwarmofDecay12',
+    'SwarmPetSwarmofDecay13','SwarmPetWarriorFable09','SwarmVerminate','ViciousRabbitSwarmPet',
+    'WARDClericPet15','WARDClericPet16','WARDClericPet17','WARDClericPet18',
+    'WARDClericPet19','WARDClericPet20','WARDDruidPet14','WARDDruidPet15',
+    'WARDDruidPet16','WARDDruidPet17','WARDDruidPet18','WARDDruidPet19',
+    'WARDDruidPet20','WARDShamanPet9','WARDShamanPet10','WARDShamanPet11',
+    'WARDWizardPet6','WARDWizardPet7','WARDWizardPet8','WARDWizardPet9',
+    'WARDWizardPet10','Familiar8','Familiar9','FamiliarGreaterPrismatic'
+ )
+HAVING COUNT(DISTINCT p.type) <> 228
+ UNION ALL
+SELECT 'F153 template looks', COUNT(*), 0
+  FROM npc_types
+ WHERE id BETWEEN 1520001402 AND 1520001762 AND race=464 AND name IN (
+    'a_dire_wolf','a_guardian_bear','a_celestial_hammer','a_celestial_host',
+    'a_seraphic_regiment','a_projection_of_piety','a_projection_of_doom','a_flaming_sword',
+    'a_chattering_skeleton','a_skeletal_swarm','a_swarm_of_decay','a_rotting_shade',
+    'a_phantasmal_opponent','an_elemental_horde','an_earth_bodyguard','a_moon_spirit',
+    'a_mistwalker_wolf','a_spirit_of_nature','a_swarm_of_thorns','a_holy_ward',
+    'a_nature_ward','an_ancestor_ward','an_arcane_ward','a_servant_of_ro'
+ )
+HAVING COUNT(*) <> 0
+ UNION ALL
+SELECT 'F153 weaker than the rank before', COUNT(*), 0
+  FROM npc_types
+ WHERE (id IN (1520001746,1520001747) AND name='a_stonesong_phantom' AND maxdmg IN (95,122))
+    OR (id=1520001615 AND name='a_rampaging_servant' AND mindmg=140 AND maxdmg=280)
+    OR (id=1520001616 AND name='a_rancorous_servant' AND maxdmg=415)
+    OR (id IN (831,832,833) AND level=40 AND hp=2000 AND maxdmg=83)
+HAVING COUNT(*) <> 0
+ UNION ALL
+SELECT 'F153 Servant of Ro bolts', COUNT(DISTINCT l.id), 7
+  FROM npc_spells l JOIN npc_spells_entries e ON e.npc_spells_id=l.id
+ WHERE l.id BETWEEN 1700000010 AND 1700000016
+HAVING COUNT(DISTINCT l.id) <> 7;
+
 -- 2026_12_22_underfoot_armor_recipes.sql
 -- VERIFY (read-only): lists products no recipe makes, and fork recipes a later upstream recipe duplicates
 SELECT i.id, i.Name, 'no recipe' AS problem

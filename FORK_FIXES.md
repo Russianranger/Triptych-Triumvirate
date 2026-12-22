@@ -96,6 +96,7 @@ server database connection (a separate content database is not supported).
 | `2026_12_22_recipe_containers.sql` | F150 | Adds container rows to 8,163 imported recipes that have none, and switches off 55 unusable copies. |
 | `2026_12_22_seeds_armor_recipes.sql` | F142 | Adds 5,184 Seeds armor recipes. |
 | `2026_12_22_seeds_raid_chests.sql` | F145 | Adds official loot to the 20 Seeds raid chests. |
+| `2026_12_22_swarm_pet_definitions.sql` | F153 | Adds 225 swarm pets upstream made for the higher AA ranks and the level 75 to 100 spells, and three familiars. Gives upstream's stand-in creatures the look and job of their line. |
 | `2026_12_22_underfoot_armor_recipes.sql` | F141 | Adds 889 Underfoot armor and template recipes. |
 | `2026_12_22_underfoot_raid_chests.sql` | F144 | Adds official loot to the 19 Underfoot raid chests and unlinks the release's stand-ins. |
 
@@ -142,7 +143,7 @@ logic. They run the fork's own files against mocks:
 | `lua/` | Lost Lumpling, Spy Reports and Frostfell, F05 (the Charm of Lore's scale), F13, F23, F26 (with the key and lock), F27/F100 (with the Bold's challenger), F36, F39, F48, F57, F67, F98, F99, F111, F114-F117 (F115 with Vrald's hand-ins), F120, F121, F125, F132-F136 (`eqmock.lua` stands in for the quest API) | `luajit`, `lua5.1`, `lua5.4` or `lua` (or `--lua PATH`, or `FORK_FIXTURES_LUA`) |
 | `perl/` | F05, F15 (Morvain), F70/F124 (the Nights of the Dead tasks), F73, F112 (with F77/F82), F113, F122 (all six ancestors), Arias and Haliax, F125 (Tenish, Kimem Saydel, the guild summons, the Elder Priest of Discord), F135 (new Toxxulia's player script), F139 (the Void loremasters), F148/F149 (the rune and gem trades) | `perl` |
 | `cpp/` | Bot snapshot and data bucket failure handling, strict transactions on a shared connection (`DBcore`), F19 (`CheckAugmentSocket`), F38/F79/F70 (`NPC::CheckHandin`), F44 (`aa_preview.h`), F131 (`ItemInstance` scaling), F140 (`Client::TrainDiscipline`), F152 (`GetCombineItemID`), compiled on their own from the server source | `g++` or `clang++` (C++20) |
-| `sql/` | Every fork SQL file on the release rows it changes, with its check query: F05, F26, F27, F70, F115, F122, F123, F133, Utenka, F138, and F141 to F147, F150 and F151 with upstream adding the same content later. The files are split the way the server splits them (F137) | Python's `sqlite3` |
+| `sql/` | Every fork SQL file on the release rows it changes, with its check query: F05, F26, F27, F70, F115, F122, F123, F133, Utenka, F138, and F141 to F147, F150, F151 and F153 with upstream adding the same content later. The files are split the way the server splits them (F137) | Python's `sqlite3` |
 
 ```
 python3 tools/fork_fixtures/run_fixtures.py
@@ -306,6 +307,7 @@ A fixture whose toolchain is missing is SKIPPED. Inspect the summary for skips b
 | F150 | `utils/sql/fork/2026_12_22_recipe_containers.sql` (new) | Upstream's recipe import left 19,701 enabled recipes without a container row. The server finds recipes only through their container, so players could not search or make them, and 55 copies also made the server refuse 47 working recipes in carried kits. | Containers for the 8,163 complete, unambiguous ones of Underfoot's time or earlier; the 55 copies are switched off. |
 | F151 | `utils/sql/fork/2026_12_22_crafting_ingredients.sql` (new) | 82 ingredients with no source stopped about 5,600 otherwise complete recipes. | 52 go to the cultural historians in the Plane of Knowledge; 23 worn research papers and 7 raw hides drop from monsters of the right level. |
 | F152 | `zone/tradeskills.cpp` (`GetCombineItemID`) | At stations and in kits with fewer than ten slots the server reads only the last six digits of an ingredient's id, so that Enchanted and Legendary copies count as the base item. Upstream's imported items are numbered from 9,000,000 up, so 9011049 was read as item 11049 and the combine refused. 139 of the recipes in F150 use such items. | Only ids from 1,000,000 to 2,999,999 are read as tiers. Server change: rebuild zone. |
+| F153 | `utils/sql/fork/2026_12_22_swarm_pet_definitions.sql` (new), `global/a_holy_ward.lua`, `a_nature_ward.lua`, `an_ancestor_ward.lua`, `an_arcane_ward.lua`, `an_elemental_horde.lua` (new) | F138 brought back the regular pets, but 17 of the 26 pet AAs still summoned nothing from some rank on, 13 of them after ranks that worked, so buying the next rank of Host of the Elements or Celestial Hammer lost the ability. So did 30 spells of levels 75 to 85 and the click effects of 30 items, among them Necromancer robes and Cleric and Paladin breastplates of F141 and F142. | The definitions come from upstream's own pet overhaul, a script it ran by hand and then deleted; its creatures are in the release. Upstream had made them all level 85 gargoyles, so wolves, bears, hammers and the rest get the look of their line, wards stand still and cast their aura again, and the Servant of Ro hurls bolts. No rank hits less hard than the one before. See "Pet data provenance and upgrade checks". |
 
 ### Level 80 to 85 content (F139 to F152)
 
@@ -397,6 +399,36 @@ snapshot, check for new ranks and retire the seed when upstream provides
 the definitions. The player spell check covers primary effects 33, 71 and
 106 through level 100. It does not cover every temporary or NPC-only spell.
 
+**F153, the temporary pets.** Every upstream release since September 25 has an
+empty `pets` table; the September 13 snapshot is the last with rows. On
+September 29 upstream wrote `utils/sql/20260929_pet_overhaul.sql`: 361 pets,
+each with its own NPC (1520001402 to 1520001762), and higher minimum stats for
+248 older ones. It ran that file by hand and deleted it in `e2f20c7e`. The NPCs
+and the new minimums are in the December 1 release, value for value, so only the
+`pets` rows were lost. F138 had already found 133 of them by name and keeps its own
+row for three more; F153 adds the other 225 from the file (`git show
+e2f20c7e^:Release-NMS-Server/utils/sql/20260929_pet_overhaul.sql`).
+
+- *Looks.* Upstream filled the overhaul from one template: race 464, size 3. A
+  creature gets a new look only while it still has that race and its name, so
+  a later upstream correction wins. The looks are those of pets that work
+  already, so the client has the model in every zone. Pests of the Piper keep
+  the gargoyle, because no pet uses a rat, and so do most swarms of levels 86
+  to 100, which nobody can cast yet.
+- *Wards.* The auras are in scripts found by NPC name, as for the lower ranks. An
+  aura heals or burns more the higher the ward's level: Nature's Boon goes from
+  205 a tick at rank 8 to 365 at rank 12.
+- *Servant of Ro.* Bolts 5 to 9 are no stronger here than bolt 4 (1,200 to 2,000 against
+  2,000), so ranks 7 to 11 keep bolt 4. The seven new spell lists are
+  1700000010 to 1700000016.
+- *Checked* in Zone built from this branch: a level 85 character of each class
+  bought all 243 ranks for sale and used each one, and 195 regular and 40
+  temporary pet spells of levels 1 to 85 found their pet. The wards healed,
+  cleansed and burned, and the servants, elementals, wolves and hammers fought. No
+  game client took part, so the looks are unseen.
+- *After a merge*, if upstream ships a filled `pets` table or its overhaul, compare
+  the looks and wards before retiring this file.
+
 `ANDROID_TRASC.md`'s sync line was also brought up to `bdf5c716` (documentation only).
 
 ## Waiting on a decision
@@ -427,6 +459,15 @@ Left for the owner after Astra's round-12 review. Nothing here was changed.
   below; test the Mark of Vergalid and the Ashen Incubator on a live client.
 
 ## Reviewed and left alone
+
+- **Scimitar of the Mistwalker (56111)**, sold by Old Man McKenzie in the Plane of
+  Knowledge. Its proc calls the pet `CLMMistwalker`, which nobody defined. The spell
+  summons a permanent pet and no class owns it, so the one-pet-per-class rule does
+  not apply: with a definition, every proc would add another wolf up to the server's
+  pet limit (15). It stays without one.
+- **World's backup on a plain Linux host.** `DatabaseDumpService` splits `PATH` at
+  semicolons, so it never finds `mysqldump` on Linux and refuses a pending update.
+  Both launchers make their own backup and pass `--skip-backup`; do the same.
 
 - **TRASC merc content migration at server version 9333.** Moving it to the custom
   range would collide with upstream's very next custom migration (they add custom

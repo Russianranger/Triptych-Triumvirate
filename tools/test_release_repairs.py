@@ -22,7 +22,7 @@ TABLES = {"items", "npc_types", "tasks", "task_activities", "data_buckets",
           "pets", "pets_beastlord_data", "spells_new",
           "tradeskill_recipe", "tradeskill_recipe_entries", "loottable",
           "loottable_entries", "lootdrop", "lootdrop_entries", "global_loot",
-          "merchantlist"}
+          "merchantlist", "npc_spells", "npc_spells_entries", "aa_ability", "aa_ranks"}
 
 
 def extract(source, out):
@@ -174,6 +174,23 @@ def exercise(args, tmp):
     ])
     require(content[-7:], ["6073", "0", "8163", "0", "0", "0", "0"], "level 80 to 85 content")
     print("6,073 armor recipes and 8,163 rewired ones complete, drop lists and merchants resolve", flush=True)
+
+    # F153: every pet a player can call up to level 85, by spell or by AA, has a definition and its NPC.
+    slots = " OR ".join(f"s.effectid{i} IN (33,71,106,108,152)" for i in range(1, 13))
+    no_pet = ("s.teleport_zone<>'' AND NOT EXISTS (SELECT 1 FROM pets p JOIN npc_types n ON n.id=p.npcID "
+              f"WHERE p.type=s.teleport_zone AND p.petpower<=0) AND ({slots})")
+    by_spell = (f"SELECT COUNT(*) AS n FROM spells_new s WHERE LEAST({levels}) BETWEEN 1 AND 85 AND {no_pet}")
+    by_aa = ("SELECT COUNT(*) AS n FROM aa_ranks r JOIN spells_new s ON s.id=r.spell "
+             f"WHERE r.expansion<=16 AND r.level_req<=85 AND {no_pet}")
+    looks = ("SELECT COUNT(*) AS n FROM npc_types WHERE id BETWEEN 1520001402 AND 1520001762 AND race=464 AND "
+             "(name LIKE '%ward' OR name IN ('a_dire_wolf','a_guardian_bear','a_celestial_hammer','a_servant_of_ro'))")
+    swarm = files["2026_12_22_swarm_pet_definitions.sql"]
+    pets = session(["START TRANSACTION", *pet_writes, by_spell, by_aa, looks, *swarm[0], swarm[1],
+                    by_spell, by_aa, looks, *swarm[0], swarm[1], "ROLLBACK"])
+    if int(pets[0]) == 0 or int(pets[1]) == 0:
+        raise RuntimeError("wrong fixture, F138 alone already defines every pet")
+    require(pets[3:], ["", "0", "0", "0", ""], "swarm pets, wards and familiars")
+    print(f"{pets[0]} pet spells and {pets[1]} pet AA ranks without a pet after F138, none after F153", flush=True)
 
     changed = session([
         "START TRANSACTION",

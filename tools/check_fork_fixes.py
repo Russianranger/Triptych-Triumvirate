@@ -1018,6 +1018,17 @@ FIXES = [
         required(S + "zone/tradeskills.cpp", r"item_id >= 3000000"),
         absent(S + "zone/tradeskills.cpp", r"BagSlots >= 10\) \? inst->GetItem\(\)->ID : inst->GetItem\(\)->ID % 1000000"),
     ]),
+    ("F153", "Swarm pets, wards and familiars of the higher AA ranks have a definition", [
+        required(S + "utils/sql/fork/2026_12_22_swarm_pet_definitions.sql", r"INSERT INTO pets \("),
+        required(Q + "global/a_holy_ward.lua", r"\[1520001725\] = 12708"),
+        required([Q + "global/a_nature_ward.lua", Q + "global/an_ancestor_ward.lua"], r"\[15200017\d\d\] = 4795"),
+        required(Q + "global/an_arcane_ward.lua", r"\[1520001742\] = 4841"),
+        required(Q + "global/an_elemental_horde.lua", r"ChangeTexture"),
+        exists("tools/fork_fixtures/sql/test_swarm_pets.py"),
+        exists("tools/fork_fixtures/lua/test_swarm_pets.lua"),
+        review_if_present(S + "common/database/database_update_manifest*.cpp", r"'mageSwarm3'|pet_overhaul",
+                          "upstream now ships its pet overhaul itself; compare it with F153 and retire what it covers"),
+    ]),
 ]
 
 
