@@ -594,9 +594,7 @@ bool BotDatabase::DeleteBot(const uint32 bot_id)
 		return false;
 	}
 
-	BotDataRepository::DeleteOne(database, bot_id);
-
-	return true;
+	return BotDataRepository::DeleteOne(database, bot_id) == 1;
 }
 
 bool BotDatabase::LoadBuffs(Bot* b)
@@ -1055,9 +1053,10 @@ bool BotDatabase::DeleteItems(const uint32 bot_id)
 		return false;
 	}
 
-	BotInventoriesRepository::DeleteOne(database, bot_id);
-
-	return true;
+	// F158: DeleteOne goes by the row's own number and took an item of some other bot instead
+	return database.QueryDatabase(fmt::format(
+		"DELETE FROM `{}` WHERE `bot_id` = {}", BotInventoriesRepository::TableName(), bot_id
+	)).Success();
 }
 
 bool BotDatabase::LoadItemBySlot(const uint32 bot_id, const uint32 slot_id, uint32& item_id)
@@ -1552,9 +1551,10 @@ bool BotDatabase::DeletePetItems(const uint32 bot_id)
 		return true;
 	}
 
-	BotPetInventoriesRepository::DeleteOne(database, saved_pet_index);
-
-	return true;
+	// F158: by pet, not by the row's own number, as in DeleteItems
+	return database.QueryDatabase(fmt::format(
+		"DELETE FROM `{}` WHERE `pets_index` = {}", BotPetInventoriesRepository::TableName(), saved_pet_index
+	)).Success();
 }
 
 bool BotDatabase::LoadInspectMessage(const uint32 bot_id, InspectMessage_Struct& inspect_message)
