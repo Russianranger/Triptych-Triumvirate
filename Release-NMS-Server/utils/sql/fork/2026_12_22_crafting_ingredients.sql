@@ -1,0 +1,93 @@
+-- F151. Crafting ingredients with no source in the December 1 release: 82 items that
+-- stop some 5,600 otherwise complete recipes.
+--   49 cultural symbol patterns    a_cultural_smithing_historian, Plane of Knowledge, who
+--                                  already sells the books on these symbols
+--   Seal Pattern, Instruction Parchment, Recurve Bow Inlay
+--                                  a_cultural_tinkering_historian beside him, who sells the
+--                                  books on armor seals and the bow symbols
+--   23 worn research papers        2 percent from any monster of the right level
+--   7 raw hides                    5 percent from animals of the right level
+-- A paper is for spells of one level, and drops from monsters 4 levels below it to 10
+-- above, as upstream's spell tablets do (global loot 14). The clean papers are made from
+-- these. Merchant slots 400 and up. Rates: probability in loottable_entries, for loot
+-- tables 1710000201 (papers) and 1710000202 (hides).
+
+INSERT INTO merchantlist (merchantid, slot, item, faction_required, classes_required, probability)
+SELECT s.merchant, s.slot, i.id, -100, 65535, 100
+  FROM (SELECT 202427 AS merchant, 400 AS slot, 92232 AS item UNION ALL SELECT 202427, 401, 92236 UNION ALL SELECT 202427, 402, 92240
+        UNION ALL SELECT 202427, 403, 92244 UNION ALL SELECT 202427, 404, 92248 UNION ALL SELECT 202427, 405, 92252
+        UNION ALL SELECT 202427, 406, 92256 UNION ALL SELECT 202427, 407, 92233 UNION ALL SELECT 202427, 408, 92237
+        UNION ALL SELECT 202427, 409, 92241 UNION ALL SELECT 202427, 410, 92245 UNION ALL SELECT 202427, 411, 92249
+        UNION ALL SELECT 202427, 412, 92253 UNION ALL SELECT 202427, 413, 92257 UNION ALL SELECT 202427, 414, 92234
+        UNION ALL SELECT 202427, 415, 92238 UNION ALL SELECT 202427, 416, 92242 UNION ALL SELECT 202427, 417, 92246
+        UNION ALL SELECT 202427, 418, 92250 UNION ALL SELECT 202427, 419, 92254 UNION ALL SELECT 202427, 420, 92258
+        UNION ALL SELECT 202427, 421, 92235 UNION ALL SELECT 202427, 422, 92239 UNION ALL SELECT 202427, 423, 92243
+        UNION ALL SELECT 202427, 424, 92247 UNION ALL SELECT 202427, 425, 92251 UNION ALL SELECT 202427, 426, 92255
+        UNION ALL SELECT 202427, 427, 92259 UNION ALL SELECT 202427, 428, 35069 UNION ALL SELECT 202427, 429, 35070
+        UNION ALL SELECT 202427, 430, 35071 UNION ALL SELECT 202427, 431, 35072 UNION ALL SELECT 202427, 432, 35073
+        UNION ALL SELECT 202427, 433, 35074 UNION ALL SELECT 202427, 434, 35075 UNION ALL SELECT 202427, 435, 35076
+        UNION ALL SELECT 202427, 436, 35077 UNION ALL SELECT 202427, 437, 35078 UNION ALL SELECT 202427, 438, 35079
+        UNION ALL SELECT 202427, 439, 35080 UNION ALL SELECT 202427, 440, 35081 UNION ALL SELECT 202427, 441, 35082
+        UNION ALL SELECT 202427, 442, 49974 UNION ALL SELECT 202427, 443, 49975 UNION ALL SELECT 202427, 444, 49976
+        UNION ALL SELECT 202427, 445, 49977 UNION ALL SELECT 202427, 446, 49978 UNION ALL SELECT 202427, 447, 49979
+        UNION ALL SELECT 202427, 448, 49980 UNION ALL SELECT 202430, 400, 33439 UNION ALL SELECT 202430, 401, 33299
+        UNION ALL SELECT 202430, 402, 45183) AS s
+  JOIN items AS i ON i.id = s.item
+ WHERE NOT EXISTS (SELECT 1 FROM merchantlist AS m WHERE m.merchantid = s.merchant AND (m.item = s.item OR m.slot = s.slot));
+
+INSERT INTO lootdrop (id, name)
+SELECT s.id, s.name
+  FROM (SELECT 1710000201 AS id, 'Fork research papers' AS name UNION ALL SELECT 1710000202, 'Fork raw hides') AS s
+ WHERE NOT EXISTS (SELECT 1 FROM lootdrop AS d WHERE d.id = s.id);
+
+INSERT INTO lootdrop_entries (lootdrop_id, item_id, item_charges, equip_item, chance, multiplier, npc_min_level, npc_max_level)
+SELECT s.id, i.id, 1, 0, 10, 1, s.low, s.high
+  FROM (SELECT 1710000201 AS id, 97867 AS item, 46 AS low, 60 AS high UNION ALL SELECT 1710000201, 97868, 47, 61
+        UNION ALL SELECT 1710000201, 97869, 48, 62 UNION ALL SELECT 1710000201, 97870, 49, 63 UNION ALL SELECT 1710000201, 97871, 50, 64
+        UNION ALL SELECT 1710000201, 97872, 51, 65 UNION ALL SELECT 1710000201, 97873, 52, 66 UNION ALL SELECT 1710000201, 97874, 53, 67
+        UNION ALL SELECT 1710000201, 97875, 54, 68 UNION ALL SELECT 1710000201, 97876, 55, 69 UNION ALL SELECT 1710000201, 97877, 56, 70
+        UNION ALL SELECT 1710000201, 93493, 57, 71 UNION ALL SELECT 1710000201, 93494, 58, 72 UNION ALL SELECT 1710000201, 93495, 59, 73
+        UNION ALL SELECT 1710000201, 93496, 60, 74 UNION ALL SELECT 1710000201, 93497, 61, 75 UNION ALL SELECT 1710000201, 97878, 62, 76
+        UNION ALL SELECT 1710000201, 97879, 63, 77 UNION ALL SELECT 1710000201, 97880, 64, 78 UNION ALL SELECT 1710000201, 97881, 65, 79
+        UNION ALL SELECT 1710000201, 97882, 66, 80 UNION ALL SELECT 1710000201, 97883, 67, 81 UNION ALL SELECT 1710000201, 97886, 70, 84
+        UNION ALL SELECT 1710000202, 97860, 11, 25 UNION ALL SELECT 1710000202, 97861, 16, 30 UNION ALL SELECT 1710000202, 97862, 21, 35
+        UNION ALL SELECT 1710000202, 97863, 26, 40 UNION ALL SELECT 1710000202, 97864, 31, 45 UNION ALL SELECT 1710000202, 97865, 36, 50
+        UNION ALL SELECT 1710000202, 97866, 41, 55) AS s
+  JOIN items AS i ON i.id = s.item
+ WHERE NOT EXISTS (SELECT 1 FROM lootdrop_entries AS e WHERE e.lootdrop_id = s.id);
+
+INSERT INTO loottable (id, name)
+SELECT d.id, d.name
+  FROM lootdrop AS d
+ WHERE d.id IN (1710000201, 1710000202)
+   AND NOT EXISTS (SELECT 1 FROM loottable AS t WHERE t.id = d.id);
+
+INSERT INTO loottable_entries (loottable_id, lootdrop_id, multiplier, droplimit, mindrop, probability)
+SELECT d.id, d.id, 1, 1, 1, CASE d.id WHEN 1710000201 THEN 2 ELSE 5 END
+  FROM lootdrop AS d
+ WHERE d.id IN (1710000201, 1710000202)
+   AND NOT EXISTS (SELECT 1 FROM loottable_entries AS t WHERE t.loottable_id = d.id);
+
+-- Body type 21 is an animal.
+INSERT INTO global_loot (id, description, loottable_id, enabled, min_level, max_level, bodytype)
+SELECT t.id, t.name, t.id, 1, CASE t.id WHEN 1710000201 THEN 46 ELSE 11 END, CASE t.id WHEN 1710000201 THEN 84 ELSE 55 END, CASE t.id WHEN 1710000202 THEN '21' ELSE NULL END
+  FROM loottable AS t
+ WHERE t.id IN (1710000201, 1710000202)
+   AND NOT EXISTS (SELECT 1 FROM global_loot AS g WHERE g.id = t.id);
+
+-- VERIFY (read-only): lists ingredients no merchant sells and no loot list holds, and loot tables global loot does not use
+SELECT i.id, i.Name
+  FROM items AS i
+ WHERE (i.id IN (33299, 33439, 35069, 35070, 35071, 35072, 35073, 35074, 35075, 35076, 35077, 35078, 35079, 35080, 35081, 35082, 45183,
+                 49974, 49975, 49976, 49977, 49978, 49979, 49980, 92232, 92233, 92234, 92235, 92236, 92237, 92238, 92239, 92240, 92241,
+                 92242, 92243, 92244, 92245, 92246, 92247, 92248, 92249, 92250, 92251, 92252, 92253, 92254, 92255, 92256, 92257, 92258,
+                 92259)
+     OR i.id IN (93493, 93494, 93495, 93496, 93497, 97860, 97861, 97862, 97863, 97864, 97865, 97866, 97867, 97868, 97869, 97870, 97871,
+                 97872, 97873, 97874, 97875, 97876, 97877, 97878, 97879, 97880, 97881, 97882, 97883, 97886))
+   AND NOT EXISTS (SELECT 1 FROM merchantlist AS m WHERE m.item = i.id)
+   AND NOT EXISTS (SELECT 1 FROM lootdrop_entries AS e WHERE e.item_id = i.id)
+UNION ALL
+SELECT t.id, t.name
+  FROM loottable AS t
+ WHERE t.id IN (1710000201, 1710000202)
+   AND NOT EXISTS (SELECT 1 FROM global_loot AS g WHERE g.loottable_id = t.id);
