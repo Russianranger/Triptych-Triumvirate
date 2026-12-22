@@ -1395,7 +1395,7 @@ SELECT 1710000000 + 10 * t.k + p.k, i.id, 1, 0, CASE p.k WHEN 5 THEN CASE (i.id 
   JOIN items AS i ON i.id BETWEEN 103001 + 8 * (t.k - 1) AND 103008 + 8 * (t.k - 1) AND (p.k = 5 OR (i.id - 103001) % 4 = p.k - 1)
  WHERE NOT EXISTS (SELECT 1 FROM lootdrop_entries AS e WHERE e.lootdrop_id = 1710000000 + 10 * t.k + p.k))FORKSQL"),
 		 std::string(R"FORKSQL(INSERT INTO loottable_entries (loottable_id, lootdrop_id, multiplier, droplimit, mindrop, probability)
-SELECT n.loottable_id, 1710000000 + m.part, 1, 1, 1, 33
+SELECT DISTINCT n.loottable_id, 1710000000 + m.part, 1, 1, 1, 33
   FROM (SELECT 1120002073 AS npc, 'an_ancient_bonegrinder' AS name, 13 AS part UNION ALL SELECT 1120002074, 'Battleguard_Gauntas', 11
         UNION ALL SELECT 1120002075, 'Blackblade_Lorkis', 11 UNION ALL SELECT 1120002076, 'Darkcoil_the_Constrictor', 12
         UNION ALL SELECT 1120002077, 'Festersting_the_Diminutive', 13 UNION ALL SELECT 1120002078, 'Fluttershade', 11
@@ -1441,11 +1441,12 @@ SELECT n.loottable_id, 1710000000 + m.part, 1, 1, 1, 33
         UNION ALL SELECT 1120002152, 'Beguiler_Chandra', 35) AS m
   JOIN npc_types AS n ON n.id = m.npc AND n.name = m.name AND n.loottable_id > 0
  WHERE NOT EXISTS (SELECT 1 FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 103001 AND 103040))FORKSQL"),
+                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 103001 AND 103040)
+   AND NOT EXISTS (SELECT 1 FROM loottable_entries AS x WHERE x.loottable_id = n.loottable_id AND x.lootdrop_id = 1710000000 + m.part))FORKSQL"),
 		 std::string(R"FORKSQL(DELETE FROM loottable_entries
  WHERE lootdrop_id BETWEEN 1710000011 AND 1710000035
-   AND loottable_id IN (SELECT d.id FROM (SELECT t.loottable_id AS id FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                                           WHERE e.item_id BETWEEN 103001 AND 103040 AND t.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999) AS d))FORKSQL"),
+   AND loottable_id IN (SELECT d.id FROM (SELECT DISTINCT t.loottable_id AS id FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
+                                           WHERE e.item_id BETWEEN 103001 AND 103040 AND t.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901) AS d))FORKSQL"),
 		 std::string(R"FORKSQL(INSERT INTO lootdrop (id, name)
 SELECT 1710000100 + m.k, CONCAT('Fork ', m.name, ' clay')
   FROM (SELECT 1 AS k, 'Stellite' AS name UNION ALL SELECT 2, 'Celestrium' UNION ALL SELECT 3, 'Vitallium' UNION ALL SELECT 4, 'Damascite') AS m
@@ -1522,14 +1523,14 @@ SELECT n.id, n.name, 'no essence' AS problem
 UNION ALL
 SELECT t.loottable_id, 'essence from two sources', 'upstream now has its own'
   FROM loottable_entries AS t
-  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999
+  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901
   JOIN lootdrop_entries AS e ON e.lootdrop_id = u.lootdrop_id AND e.item_id BETWEEN 103001 AND 103040
  WHERE t.lootdrop_id BETWEEN 1710000011 AND 1710000035
 UNION ALL
 SELECT i.id, i.Name, 'no fork drop list'
   FROM items AS i
  WHERE (i.id BETWEEN 103001 AND 103040 OR i.id BETWEEN 47573 AND 47600)
-   AND NOT EXISTS (SELECT 1 FROM lootdrop_entries AS e WHERE e.item_id = i.id AND e.lootdrop_id BETWEEN 1710000000 AND 1719999999)
+   AND NOT EXISTS (SELECT 1 FROM lootdrop_entries AS e WHERE e.item_id = i.id AND e.lootdrop_id BETWEEN 1710000000 AND 1710003901)
 UNION ALL
 SELECT m.k, 'clay material', 'no global loot row'
   FROM (SELECT 1 AS k UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4) AS m
@@ -1902,7 +1903,7 @@ SELECT 1710000000 + i.id, i.Name, 75, 0, 1, 1, 'Fork F142', 1, 15
  WHERE NOT EXISTS (SELECT 1 FROM tradeskill_recipe AS r WHERE r.id = 1710000000 + i.id))FORKSQL"),
 		 std::string(R"FORKSQL(INSERT INTO tradeskill_recipe (id, name, tradeskill, trivial, nofail, replace_container, notes, enabled, min_expansion)
 SELECT 1710000000 + 1000000 * (t.variant + d.k) + i.id,
-       CASE WHEN d.k = 3 THEN CONCAT(low.Name, ' (from ', t.made, ')') WHEN t.made IN ('Balanced', 'Tarnished', 'Tainted') THEN CONCAT(i.Name, ' (from ', t.source, ')') ELSE i.Name END,
+       SUBSTR(CASE WHEN d.k = 3 THEN CONCAT(low.Name, ' (from ', t.made, ')') WHEN t.made IN ('Balanced', 'Tarnished', 'Tainted') THEN CONCAT(i.Name, ' (from ', t.source, ')') ELSE i.Name END, 1, 64),
        75, 0, 1, 1, 'Fork F142', 1, 15
   FROM (SELECT 103328 AS first, 112 AS size UNION ALL SELECT 104428, 112 UNION ALL SELECT 104342, 4 UNION ALL SELECT 105442, 4) AS b
   JOIN (SELECT 0 AS variant, 2 AS made_set, 0 AS source_set, 'Vested' AS made, 'Concordant' AS source UNION ALL SELECT 0, 3, 0, 'Balanced', 'Concordant'
@@ -1923,7 +1924,7 @@ SELECT 1710000000 + 1000000 * s.variant + i.id, i.Name, 75, 0, 1, 1, 'Fork F142'
   JOIN items AS i ON i.id = s.id + v.shift
  WHERE NOT EXISTS (SELECT 1 FROM tradeskill_recipe AS r WHERE r.id = 1710000000 + 1000000 * s.variant + i.id))FORKSQL"),
 		 std::string(R"FORKSQL(INSERT INTO tradeskill_recipe (id, name, tradeskill, trivial, nofail, replace_container, notes, enabled, min_expansion)
-SELECT 1715000000 + i.id, CONCAT(i.Name, ' (from a higher theme)'), 75, 0, 1, 1, 'Fork F142', 1, 15
+SELECT 1715000000 + i.id, SUBSTR(CONCAT(i.Name, ' (from a higher theme)'), 1, 64), 75, 0, 1, 1, 'Fork F142', 1, 15
   FROM items AS i
  WHERE (i.id BETWEEN 103001 AND 103016 OR i.id BETWEEN 103025 AND 103032)
    AND NOT EXISTS (SELECT 1 FROM tradeskill_recipe AS r WHERE r.id = 1715000000 + i.id))FORKSQL"),
@@ -1982,17 +1983,17 @@ SELECT 1770000000 + 10 * i.id + n.k, 1715000000 + i.id,
  WHERE (i.id BETWEEN 103001 AND 103016 OR i.id BETWEEN 103025 AND 103032)
    AND NOT EXISTS (SELECT 1 FROM tradeskill_recipe_entries AS e WHERE e.recipe_id = 1715000000 + i.id))FORKSQL"),
 		 std::string(R"FORKSQL(DELETE FROM tradeskill_recipe WHERE id IN (SELECT d.id FROM (
-  SELECT r.id FROM tradeskill_recipe AS r
+  SELECT DISTINCT r.id FROM tradeskill_recipe AS r
     JOIN tradeskill_recipe_entries AS p ON p.recipe_id = r.id AND p.successcount > 0
-    JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1719999999
+    JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1715103032
     JOIN tradeskill_recipe AS o ON o.id = q.recipe_id AND o.enabled = 1
     JOIN tradeskill_recipe_entries AS c ON c.recipe_id = o.id AND c.iscontainer = 1
-   WHERE r.id BETWEEN 1710000000 AND 1715999999 AND r.id % 1000000 BETWEEN 103001 AND 105477
+   WHERE r.id BETWEEN 1710000000 AND 1715103032 AND r.id % 1000000 BETWEEN 103001 AND 105477
      AND (SELECT SUM(x.item_id * x.componentcount) FROM tradeskill_recipe_entries AS x WHERE x.recipe_id = r.id)
        = (SELECT SUM(y.item_id * y.componentcount) FROM tradeskill_recipe_entries AS y WHERE y.recipe_id = o.id)
 ) AS d))FORKSQL"),
 		 std::string(R"FORKSQL(DELETE FROM tradeskill_recipe_entries
- WHERE recipe_id BETWEEN 1710000000 AND 1715999999 AND recipe_id % 1000000 BETWEEN 103001 AND 105477
+ WHERE recipe_id BETWEEN 1710000000 AND 1715103032 AND recipe_id % 1000000 BETWEEN 103001 AND 105477
    AND NOT EXISTS (SELECT 1 FROM tradeskill_recipe AS r WHERE r.id = tradeskill_recipe_entries.recipe_id))FORKSQL")},
 		"'tradeskill_recipe','tradeskill_recipe_entries'",
 		false,
@@ -2007,15 +2008,15 @@ SELECT 1710000000 + 1000000 * s.variant + i.id AS recipe, i.Name, 'no recipe' AS
   JOIN items AS i ON i.id BETWEEN s.low + s.raid * v.k AND s.high + s.raid * v.k
  WHERE NOT EXISTS (SELECT 1 FROM tradeskill_recipe AS r JOIN tradeskill_recipe_entries AS e ON e.recipe_id = r.id WHERE r.id = 1710000000 + 1000000 * s.variant + i.id)
    AND NOT EXISTS (SELECT 1 FROM tradeskill_recipe_entries AS e JOIN tradeskill_recipe_entries AS c ON c.recipe_id = e.recipe_id AND c.iscontainer = 1
-                    WHERE e.item_id = i.id AND e.recipe_id NOT BETWEEN 1710000000 AND 1719999999)
+                    WHERE e.item_id = i.id AND e.recipe_id NOT BETWEEN 1710000000 AND 1715103032)
 UNION ALL
 SELECT r.id, r.name, 'duplicate of an upstream recipe'
   FROM tradeskill_recipe AS r
   JOIN tradeskill_recipe_entries AS p ON p.recipe_id = r.id AND p.successcount > 0
-  JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1719999999
+  JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1715103032
   JOIN tradeskill_recipe AS o ON o.id = q.recipe_id AND o.enabled = 1
   JOIN tradeskill_recipe_entries AS c ON c.recipe_id = o.id AND c.iscontainer = 1
- WHERE r.id BETWEEN 1710000000 AND 1715999999 AND r.id % 1000000 BETWEEN 103001 AND 105477
+ WHERE r.id BETWEEN 1710000000 AND 1715103032 AND r.id % 1000000 BETWEEN 103001 AND 105477
    AND (SELECT SUM(x.item_id * x.componentcount) FROM tradeskill_recipe_entries AS x WHERE x.recipe_id = r.id)
      = (SELECT SUM(y.item_id * y.componentcount) FROM tradeskill_recipe_entries AS y WHERE y.recipe_id = o.id);
 )FORKSQL"),
@@ -2089,13 +2090,15 @@ SELECT n.loottable_id, d.id, 1, 1, 1, 100
   JOIN lootdrop AS d ON d.id BETWEEN 1710003000 + 10 * ((n.id - 478740) % 60) AND 1710003009 + 10 * ((n.id - 478740) % 60)
  WHERE (n.id BETWEEN 478740 AND 478749 AND n.loottable_id = 1520011000 + n.id - 478740 OR n.id BETWEEN 478800 AND 478809 AND n.loottable_id = 1520011200 + n.id - 478800)
    AND NOT EXISTS (SELECT 1 FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 106500 AND 106869))FORKSQL"),
+                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 106500 AND 106869)
+   AND NOT EXISTS (SELECT 1 FROM loottable_entries AS x WHERE x.loottable_id = n.loottable_id AND x.lootdrop_id = d.id))FORKSQL"),
 		 std::string(R"FORKSQL(INSERT INTO loottable_entries (loottable_id, lootdrop_id, multiplier, droplimit, mindrop, probability)
 SELECT n.loottable_id, 1710003901, 1, 1, 1, 100
   FROM npc_types AS n
  WHERE n.id BETWEEN 478800 AND 478809 AND n.loottable_id = 1520011200 + n.id - 478800
    AND NOT EXISTS (SELECT 1 FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 107001 AND 107065))FORKSQL"),
+                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 107001 AND 107065)
+   AND NOT EXISTS (SELECT 1 FROM loottable_entries AS x WHERE x.loottable_id = n.loottable_id AND x.lootdrop_id = 1710003901))FORKSQL"),
 		 std::string(R"FORKSQL(INSERT INTO loottable_entries (loottable_id, lootdrop_id, multiplier, droplimit, mindrop, probability)
 SELECT n.loottable_id, 1710000000 + s.part, s.amount, 1, 1, 100
   FROM (SELECT 0 AS k, 1 AS hard, 45 AS part, 1 AS amount UNION ALL SELECT 1, 1, 45, 1 UNION ALL SELECT 2, 1, 45, 1 UNION ALL SELECT 8, 1, 45, 1
@@ -2108,15 +2111,16 @@ SELECT n.loottable_id, 1710000000 + s.part, s.amount, 1, 1, 100
         UNION ALL SELECT 7, 1, 55, 3) AS s
   JOIN npc_types AS n ON n.id = 478740 + 60 * s.hard + s.k AND n.loottable_id = 1520011000 + 200 * s.hard + s.k
  WHERE NOT EXISTS (SELECT 1 FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 103001 AND 103040))FORKSQL"),
+                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 103001 AND 103040)
+   AND NOT EXISTS (SELECT 1 FROM loottable_entries AS x WHERE x.loottable_id = n.loottable_id AND x.lootdrop_id = 1710000000 + s.part))FORKSQL"),
 		 std::string(R"FORKSQL(DELETE FROM loottable_entries
- WHERE lootdrop_id BETWEEN 1710003000 AND 1710003999
-   AND loottable_id IN (SELECT d.id FROM (SELECT t.loottable_id AS id FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                                           WHERE (e.item_id BETWEEN 106500 AND 106869 OR e.item_id BETWEEN 107001 AND 107065) AND t.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999) AS d))FORKSQL"),
+ WHERE lootdrop_id BETWEEN 1710003000 AND 1710003901
+   AND loottable_id IN (SELECT d.id FROM (SELECT DISTINCT t.loottable_id AS id FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
+                                           WHERE (e.item_id BETWEEN 106500 AND 106869 OR e.item_id BETWEEN 107001 AND 107065) AND t.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901) AS d))FORKSQL"),
 		 std::string(R"FORKSQL(DELETE FROM loottable_entries
  WHERE lootdrop_id BETWEEN 1710000036 AND 1710000055
-   AND loottable_id IN (SELECT d.id FROM (SELECT t.loottable_id AS id FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                                           WHERE e.item_id BETWEEN 103001 AND 103040 AND t.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999) AS d))FORKSQL")},
+   AND loottable_id IN (SELECT d.id FROM (SELECT DISTINCT t.loottable_id AS id FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
+                                           WHERE e.item_id BETWEEN 103001 AND 103040 AND t.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901) AS d))FORKSQL")},
 		"'lootdrop','lootdrop_entries','loottable_entries'",
 		false,
 		std::string(R"FORKSQL(-- VERIFY (read-only): lists chests without official loot, chests that have it twice, and empty drop lists
@@ -2131,14 +2135,14 @@ SELECT n.id, n.name, s.what AS problem
 UNION ALL
 SELECT t.loottable_id, 'official loot from two sources', 'upstream now has its own'
   FROM loottable_entries AS t
-  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999
+  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901
   JOIN lootdrop_entries AS e ON e.lootdrop_id = u.lootdrop_id
- WHERE (t.lootdrop_id BETWEEN 1710003000 AND 1710003999 AND (e.item_id BETWEEN 106500 AND 106869 OR e.item_id BETWEEN 107001 AND 107065))
+ WHERE (t.lootdrop_id BETWEEN 1710003000 AND 1710003901 AND (e.item_id BETWEEN 106500 AND 106869 OR e.item_id BETWEEN 107001 AND 107065))
     OR (t.lootdrop_id BETWEEN 1710000036 AND 1710000055 AND e.item_id BETWEEN 103001 AND 103040)
 UNION ALL
 SELECT d.id, d.name, 'empty drop list'
   FROM lootdrop AS d
- WHERE d.id BETWEEN 1710003000 AND 1710003999
+ WHERE d.id BETWEEN 1710003000 AND 1710003901
    AND NOT EXISTS (SELECT 1 FROM lootdrop_entries AS e WHERE e.lootdrop_id = d.id);
 )FORKSQL"),
 	},
@@ -2217,9 +2221,9 @@ SELECT 1730000000 + 10 * (s.base + w.product) + n.k, 1711000000 + s.base + w.pro
   JOIN tradeskill_recipe AS r ON r.id = 1711000000 + s.base + w.product
  WHERE NOT EXISTS (SELECT 1 FROM tradeskill_recipe_entries AS e WHERE e.recipe_id = r.id))FORKSQL"),
 		 std::string(R"FORKSQL(DELETE FROM tradeskill_recipe WHERE id IN (SELECT d.id FROM (
-  SELECT r.id FROM tradeskill_recipe AS r
+  SELECT DISTINCT r.id FROM tradeskill_recipe AS r
     JOIN tradeskill_recipe_entries AS p ON p.recipe_id = r.id AND p.successcount > 0 AND p.componentcount = 0
-    JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1719999999
+    JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1715103032
     JOIN tradeskill_recipe AS o ON o.id = q.recipe_id AND o.enabled = 1
     JOIN tradeskill_recipe_entries AS c ON c.recipe_id = o.id AND c.iscontainer = 1
    WHERE (r.id BETWEEN 1710049846 AND 1710049894 OR r.id BETWEEN 1710109080 AND 1710111795 OR r.id BETWEEN 1711109080 AND 1711111795)
@@ -2240,12 +2244,12 @@ SELECT i.id, i.Name, 'no recipe' AS problem
                      JOIN tradeskill_recipe AS r ON r.id = p.recipe_id
                      JOIN tradeskill_recipe_entries AS c ON c.recipe_id = p.recipe_id AND c.iscontainer = 1
                     WHERE p.item_id = i.id AND p.successcount > 0 AND p.componentcount = 0
-                      AND (i.id > s.high - 4 OR p.recipe_id NOT BETWEEN 1711000000 AND 1719999999))
+                      AND (i.id > s.high - 4 OR p.recipe_id NOT BETWEEN 1711000000 AND 1715103032))
 UNION ALL
 SELECT r.id, r.name, 'duplicate of an upstream recipe'
   FROM tradeskill_recipe AS r
   JOIN tradeskill_recipe_entries AS p ON p.recipe_id = r.id AND p.successcount > 0 AND p.componentcount = 0
-  JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1719999999
+  JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1715103032
   JOIN tradeskill_recipe AS o ON o.id = q.recipe_id AND o.enabled = 1
   JOIN tradeskill_recipe_entries AS c ON c.recipe_id = o.id AND c.iscontainer = 1
  WHERE (r.id BETWEEN 1710049846 AND 1710049894 OR r.id BETWEEN 1710109080 AND 1710111795 OR r.id BETWEEN 1711109080 AND 1711111795)
@@ -2351,7 +2355,8 @@ SELECT n.loottable_id, d.id, CASE WHEN p.k IN (5, 6) THEN c.clay WHEN p.k = 8 TH
   JOIN (SELECT 1 AS k UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS p ON p.k < 9 OR c.k > 12
   JOIN lootdrop AS d ON d.id = CASE WHEN p.k < 6 THEN 1710001000 + 10 * c.k + p.k WHEN p.k = 6 THEN 1710001900 + c.metal ELSE 1710001897 + p.k END
  WHERE NOT EXISTS (SELECT 1 FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 111000 AND 111884))FORKSQL"),
+                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 111000 AND 111884)
+   AND NOT EXISTS (SELECT 1 FROM loottable_entries AS x WHERE x.loottable_id = n.loottable_id AND x.lootdrop_id = d.id))FORKSQL"),
 		 std::string(R"FORKSQL(DELETE FROM loottable_entries
  WHERE loottable_id BETWEEN 1520008310 AND 1520008328
    AND lootdrop_id + 3040016620 = 1520008330 + 2 * loottable_id
@@ -2359,8 +2364,8 @@ SELECT n.loottable_id, d.id, CASE WHEN p.k IN (5, 6) THEN c.clay WHEN p.k = 8 TH
                      AND NOT (e.item_id BETWEEN 81757 AND 81799 OR e.item_id BETWEEN 103891 AND 103906 OR e.item_id IN (81178, 90492, 90493))))FORKSQL"),
 		 std::string(R"FORKSQL(DELETE FROM loottable_entries
  WHERE lootdrop_id BETWEEN 1710001000 AND 1710001999
-   AND loottable_id IN (SELECT d.id FROM (SELECT t.loottable_id AS id FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                                           WHERE e.item_id BETWEEN 111000 AND 111884 AND t.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999) AS d))FORKSQL")},
+   AND loottable_id IN (SELECT d.id FROM (SELECT DISTINCT t.loottable_id AS id FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
+                                           WHERE e.item_id BETWEEN 111000 AND 111884 AND t.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901) AS d))FORKSQL")},
 		"'lootdrop','lootdrop_entries','loottable_entries'",
 		false,
 		std::string(R"FORKSQL(-- VERIFY (read-only): lists chests without official loot, stand-ins still linked, chests that have it twice, and empty drop lists
@@ -2380,7 +2385,7 @@ SELECT t.loottable_id, 'stand-in list', 'still linked'
 UNION ALL
 SELECT t.loottable_id, 'official loot from two sources', 'upstream now has its own'
   FROM loottable_entries AS t
-  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999
+  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901
   JOIN lootdrop_entries AS e ON e.lootdrop_id = u.lootdrop_id AND e.item_id BETWEEN 111000 AND 111884
  WHERE t.lootdrop_id BETWEEN 1710001000 AND 1710001999
 UNION ALL

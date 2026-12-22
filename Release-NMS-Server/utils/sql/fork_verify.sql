@@ -376,14 +376,14 @@ SELECT n.id, n.name, 'no essence' AS problem
 UNION ALL
 SELECT t.loottable_id, 'essence from two sources', 'upstream now has its own'
   FROM loottable_entries AS t
-  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999
+  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901
   JOIN lootdrop_entries AS e ON e.lootdrop_id = u.lootdrop_id AND e.item_id BETWEEN 103001 AND 103040
  WHERE t.lootdrop_id BETWEEN 1710000011 AND 1710000035
 UNION ALL
 SELECT i.id, i.Name, 'no fork drop list'
   FROM items AS i
  WHERE (i.id BETWEEN 103001 AND 103040 OR i.id BETWEEN 47573 AND 47600)
-   AND NOT EXISTS (SELECT 1 FROM lootdrop_entries AS e WHERE e.item_id = i.id AND e.lootdrop_id BETWEEN 1710000000 AND 1719999999)
+   AND NOT EXISTS (SELECT 1 FROM lootdrop_entries AS e WHERE e.item_id = i.id AND e.lootdrop_id BETWEEN 1710000000 AND 1710003901)
 UNION ALL
 SELECT m.k, 'clay material', 'no global loot row'
   FROM (SELECT 1 AS k UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4) AS m
@@ -515,15 +515,15 @@ SELECT 1710000000 + 1000000 * s.variant + i.id AS recipe, i.Name, 'no recipe' AS
   JOIN items AS i ON i.id BETWEEN s.low + s.raid * v.k AND s.high + s.raid * v.k
  WHERE NOT EXISTS (SELECT 1 FROM tradeskill_recipe AS r JOIN tradeskill_recipe_entries AS e ON e.recipe_id = r.id WHERE r.id = 1710000000 + 1000000 * s.variant + i.id)
    AND NOT EXISTS (SELECT 1 FROM tradeskill_recipe_entries AS e JOIN tradeskill_recipe_entries AS c ON c.recipe_id = e.recipe_id AND c.iscontainer = 1
-                    WHERE e.item_id = i.id AND e.recipe_id NOT BETWEEN 1710000000 AND 1719999999)
+                    WHERE e.item_id = i.id AND e.recipe_id NOT BETWEEN 1710000000 AND 1715103032)
 UNION ALL
 SELECT r.id, r.name, 'duplicate of an upstream recipe'
   FROM tradeskill_recipe AS r
   JOIN tradeskill_recipe_entries AS p ON p.recipe_id = r.id AND p.successcount > 0
-  JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1719999999
+  JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1715103032
   JOIN tradeskill_recipe AS o ON o.id = q.recipe_id AND o.enabled = 1
   JOIN tradeskill_recipe_entries AS c ON c.recipe_id = o.id AND c.iscontainer = 1
- WHERE r.id BETWEEN 1710000000 AND 1715999999 AND r.id % 1000000 BETWEEN 103001 AND 105477
+ WHERE r.id BETWEEN 1710000000 AND 1715103032 AND r.id % 1000000 BETWEEN 103001 AND 105477
    AND (SELECT SUM(x.item_id * x.componentcount) FROM tradeskill_recipe_entries AS x WHERE x.recipe_id = r.id)
      = (SELECT SUM(y.item_id * y.componentcount) FROM tradeskill_recipe_entries AS y WHERE y.recipe_id = o.id);
 
@@ -540,14 +540,14 @@ SELECT n.id, n.name, s.what AS problem
 UNION ALL
 SELECT t.loottable_id, 'official loot from two sources', 'upstream now has its own'
   FROM loottable_entries AS t
-  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999
+  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901
   JOIN lootdrop_entries AS e ON e.lootdrop_id = u.lootdrop_id
- WHERE (t.lootdrop_id BETWEEN 1710003000 AND 1710003999 AND (e.item_id BETWEEN 106500 AND 106869 OR e.item_id BETWEEN 107001 AND 107065))
+ WHERE (t.lootdrop_id BETWEEN 1710003000 AND 1710003901 AND (e.item_id BETWEEN 106500 AND 106869 OR e.item_id BETWEEN 107001 AND 107065))
     OR (t.lootdrop_id BETWEEN 1710000036 AND 1710000055 AND e.item_id BETWEEN 103001 AND 103040)
 UNION ALL
 SELECT d.id, d.name, 'empty drop list'
   FROM lootdrop AS d
- WHERE d.id BETWEEN 1710003000 AND 1710003999
+ WHERE d.id BETWEEN 1710003000 AND 1710003901
    AND NOT EXISTS (SELECT 1 FROM lootdrop_entries AS e WHERE e.lootdrop_id = d.id);
 
 -- 2026_12_22_underfoot_armor_recipes.sql
@@ -560,12 +560,12 @@ SELECT i.id, i.Name, 'no recipe' AS problem
                      JOIN tradeskill_recipe AS r ON r.id = p.recipe_id
                      JOIN tradeskill_recipe_entries AS c ON c.recipe_id = p.recipe_id AND c.iscontainer = 1
                     WHERE p.item_id = i.id AND p.successcount > 0 AND p.componentcount = 0
-                      AND (i.id > s.high - 4 OR p.recipe_id NOT BETWEEN 1711000000 AND 1719999999))
+                      AND (i.id > s.high - 4 OR p.recipe_id NOT BETWEEN 1711000000 AND 1715103032))
 UNION ALL
 SELECT r.id, r.name, 'duplicate of an upstream recipe'
   FROM tradeskill_recipe AS r
   JOIN tradeskill_recipe_entries AS p ON p.recipe_id = r.id AND p.successcount > 0 AND p.componentcount = 0
-  JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1719999999
+  JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1715103032
   JOIN tradeskill_recipe AS o ON o.id = q.recipe_id AND o.enabled = 1
   JOIN tradeskill_recipe_entries AS c ON c.recipe_id = o.id AND c.iscontainer = 1
  WHERE (r.id BETWEEN 1710049846 AND 1710049894 OR r.id BETWEEN 1710109080 AND 1710111795 OR r.id BETWEEN 1711109080 AND 1711111795)
@@ -590,7 +590,7 @@ SELECT t.loottable_id, 'stand-in list', 'still linked'
 UNION ALL
 SELECT t.loottable_id, 'official loot from two sources', 'upstream now has its own'
   FROM loottable_entries AS t
-  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999
+  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901
   JOIN lootdrop_entries AS e ON e.lootdrop_id = u.lootdrop_id AND e.item_id BETWEEN 111000 AND 111884
  WHERE t.lootdrop_id BETWEEN 1710001000 AND 1710001999
 UNION ALL

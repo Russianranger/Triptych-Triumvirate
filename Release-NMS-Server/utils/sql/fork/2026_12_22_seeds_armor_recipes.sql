@@ -31,7 +31,7 @@ SELECT 1710000000 + i.id, i.Name, 75, 0, 1, 1, 'Fork F142', 1, 15
 
 INSERT INTO tradeskill_recipe (id, name, tradeskill, trivial, nofail, replace_container, notes, enabled, min_expansion)
 SELECT 1710000000 + 1000000 * (t.variant + d.k) + i.id,
-       CASE WHEN d.k = 3 THEN CONCAT(low.Name, ' (from ', t.made, ')') WHEN t.made IN ('Balanced', 'Tarnished', 'Tainted') THEN CONCAT(i.Name, ' (from ', t.source, ')') ELSE i.Name END,
+       SUBSTR(CASE WHEN d.k = 3 THEN CONCAT(low.Name, ' (from ', t.made, ')') WHEN t.made IN ('Balanced', 'Tarnished', 'Tainted') THEN CONCAT(i.Name, ' (from ', t.source, ')') ELSE i.Name END, 1, 64),
        75, 0, 1, 1, 'Fork F142', 1, 15
   FROM (SELECT 103328 AS first, 112 AS size UNION ALL SELECT 104428, 112 UNION ALL SELECT 104342, 4 UNION ALL SELECT 105442, 4) AS b
   JOIN (SELECT 0 AS variant, 2 AS made_set, 0 AS source_set, 'Vested' AS made, 'Concordant' AS source UNION ALL SELECT 0, 3, 0, 'Balanced', 'Concordant'
@@ -54,7 +54,7 @@ SELECT 1710000000 + 1000000 * s.variant + i.id, i.Name, 75, 0, 1, 1, 'Fork F142'
  WHERE NOT EXISTS (SELECT 1 FROM tradeskill_recipe AS r WHERE r.id = 1710000000 + 1000000 * s.variant + i.id);
 
 INSERT INTO tradeskill_recipe (id, name, tradeskill, trivial, nofail, replace_container, notes, enabled, min_expansion)
-SELECT 1715000000 + i.id, CONCAT(i.Name, ' (from a higher theme)'), 75, 0, 1, 1, 'Fork F142', 1, 15
+SELECT 1715000000 + i.id, SUBSTR(CONCAT(i.Name, ' (from a higher theme)'), 1, 64), 75, 0, 1, 1, 'Fork F142', 1, 15
   FROM items AS i
  WHERE (i.id BETWEEN 103001 AND 103016 OR i.id BETWEEN 103025 AND 103032)
    AND NOT EXISTS (SELECT 1 FROM tradeskill_recipe AS r WHERE r.id = 1715000000 + i.id);
@@ -128,18 +128,18 @@ SELECT 1770000000 + 10 * i.id + n.k, 1715000000 + i.id,
    AND NOT EXISTS (SELECT 1 FROM tradeskill_recipe_entries AS e WHERE e.recipe_id = 1715000000 + i.id);
 
 DELETE FROM tradeskill_recipe WHERE id IN (SELECT d.id FROM (
-  SELECT r.id FROM tradeskill_recipe AS r
+  SELECT DISTINCT r.id FROM tradeskill_recipe AS r
     JOIN tradeskill_recipe_entries AS p ON p.recipe_id = r.id AND p.successcount > 0
-    JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1719999999
+    JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1715103032
     JOIN tradeskill_recipe AS o ON o.id = q.recipe_id AND o.enabled = 1
     JOIN tradeskill_recipe_entries AS c ON c.recipe_id = o.id AND c.iscontainer = 1
-   WHERE r.id BETWEEN 1710000000 AND 1715999999 AND r.id % 1000000 BETWEEN 103001 AND 105477
+   WHERE r.id BETWEEN 1710000000 AND 1715103032 AND r.id % 1000000 BETWEEN 103001 AND 105477
      AND (SELECT SUM(x.item_id * x.componentcount) FROM tradeskill_recipe_entries AS x WHERE x.recipe_id = r.id)
        = (SELECT SUM(y.item_id * y.componentcount) FROM tradeskill_recipe_entries AS y WHERE y.recipe_id = o.id)
 ) AS d);
 
 DELETE FROM tradeskill_recipe_entries
- WHERE recipe_id BETWEEN 1710000000 AND 1715999999 AND recipe_id % 1000000 BETWEEN 103001 AND 105477
+ WHERE recipe_id BETWEEN 1710000000 AND 1715103032 AND recipe_id % 1000000 BETWEEN 103001 AND 105477
    AND NOT EXISTS (SELECT 1 FROM tradeskill_recipe AS r WHERE r.id = tradeskill_recipe_entries.recipe_id);
 
 -- VERIFY (read-only): lists items whose recipe is missing, and fork recipes a later upstream recipe duplicates
@@ -153,14 +153,14 @@ SELECT 1710000000 + 1000000 * s.variant + i.id AS recipe, i.Name, 'no recipe' AS
   JOIN items AS i ON i.id BETWEEN s.low + s.raid * v.k AND s.high + s.raid * v.k
  WHERE NOT EXISTS (SELECT 1 FROM tradeskill_recipe AS r JOIN tradeskill_recipe_entries AS e ON e.recipe_id = r.id WHERE r.id = 1710000000 + 1000000 * s.variant + i.id)
    AND NOT EXISTS (SELECT 1 FROM tradeskill_recipe_entries AS e JOIN tradeskill_recipe_entries AS c ON c.recipe_id = e.recipe_id AND c.iscontainer = 1
-                    WHERE e.item_id = i.id AND e.recipe_id NOT BETWEEN 1710000000 AND 1719999999)
+                    WHERE e.item_id = i.id AND e.recipe_id NOT BETWEEN 1710000000 AND 1715103032)
 UNION ALL
 SELECT r.id, r.name, 'duplicate of an upstream recipe'
   FROM tradeskill_recipe AS r
   JOIN tradeskill_recipe_entries AS p ON p.recipe_id = r.id AND p.successcount > 0
-  JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1719999999
+  JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1715103032
   JOIN tradeskill_recipe AS o ON o.id = q.recipe_id AND o.enabled = 1
   JOIN tradeskill_recipe_entries AS c ON c.recipe_id = o.id AND c.iscontainer = 1
- WHERE r.id BETWEEN 1710000000 AND 1715999999 AND r.id % 1000000 BETWEEN 103001 AND 105477
+ WHERE r.id BETWEEN 1710000000 AND 1715103032 AND r.id % 1000000 BETWEEN 103001 AND 105477
    AND (SELECT SUM(x.item_id * x.componentcount) FROM tradeskill_recipe_entries AS x WHERE x.recipe_id = r.id)
      = (SELECT SUM(y.item_id * y.componentcount) FROM tradeskill_recipe_entries AS y WHERE y.recipe_id = o.id);

@@ -87,14 +87,16 @@ SELECT n.loottable_id, d.id, 1, 1, 1, 100
   JOIN lootdrop AS d ON d.id BETWEEN 1710003000 + 10 * ((n.id - 478740) % 60) AND 1710003009 + 10 * ((n.id - 478740) % 60)
  WHERE (n.id BETWEEN 478740 AND 478749 AND n.loottable_id = 1520011000 + n.id - 478740 OR n.id BETWEEN 478800 AND 478809 AND n.loottable_id = 1520011200 + n.id - 478800)
    AND NOT EXISTS (SELECT 1 FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 106500 AND 106869);
+                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 106500 AND 106869)
+   AND NOT EXISTS (SELECT 1 FROM loottable_entries AS x WHERE x.loottable_id = n.loottable_id AND x.lootdrop_id = d.id);
 
 INSERT INTO loottable_entries (loottable_id, lootdrop_id, multiplier, droplimit, mindrop, probability)
 SELECT n.loottable_id, 1710003901, 1, 1, 1, 100
   FROM npc_types AS n
  WHERE n.id BETWEEN 478800 AND 478809 AND n.loottable_id = 1520011200 + n.id - 478800
    AND NOT EXISTS (SELECT 1 FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 107001 AND 107065);
+                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 107001 AND 107065)
+   AND NOT EXISTS (SELECT 1 FROM loottable_entries AS x WHERE x.loottable_id = n.loottable_id AND x.lootdrop_id = 1710003901);
 
 -- Essences. part is 10 * theme + prefix, as in the armor part file.
 INSERT INTO loottable_entries (loottable_id, lootdrop_id, multiplier, droplimit, mindrop, probability)
@@ -109,17 +111,18 @@ SELECT n.loottable_id, 1710000000 + s.part, s.amount, 1, 1, 100
         UNION ALL SELECT 7, 1, 55, 3) AS s
   JOIN npc_types AS n ON n.id = 478740 + 60 * s.hard + s.k AND n.loottable_id = 1520011000 + 200 * s.hard + s.k
  WHERE NOT EXISTS (SELECT 1 FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 103001 AND 103040);
+                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 103001 AND 103040)
+   AND NOT EXISTS (SELECT 1 FROM loottable_entries AS x WHERE x.loottable_id = n.loottable_id AND x.lootdrop_id = 1710000000 + s.part);
 
 DELETE FROM loottable_entries
- WHERE lootdrop_id BETWEEN 1710003000 AND 1710003999
-   AND loottable_id IN (SELECT d.id FROM (SELECT t.loottable_id AS id FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                                           WHERE (e.item_id BETWEEN 106500 AND 106869 OR e.item_id BETWEEN 107001 AND 107065) AND t.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999) AS d);
+ WHERE lootdrop_id BETWEEN 1710003000 AND 1710003901
+   AND loottable_id IN (SELECT d.id FROM (SELECT DISTINCT t.loottable_id AS id FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
+                                           WHERE (e.item_id BETWEEN 106500 AND 106869 OR e.item_id BETWEEN 107001 AND 107065) AND t.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901) AS d);
 
 DELETE FROM loottable_entries
  WHERE lootdrop_id BETWEEN 1710000036 AND 1710000055
-   AND loottable_id IN (SELECT d.id FROM (SELECT t.loottable_id AS id FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                                           WHERE e.item_id BETWEEN 103001 AND 103040 AND t.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999) AS d);
+   AND loottable_id IN (SELECT d.id FROM (SELECT DISTINCT t.loottable_id AS id FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
+                                           WHERE e.item_id BETWEEN 103001 AND 103040 AND t.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901) AS d);
 
 -- VERIFY (read-only): lists chests without official loot, chests that have it twice, and empty drop lists
 SELECT n.id, n.name, s.what AS problem
@@ -133,12 +136,12 @@ SELECT n.id, n.name, s.what AS problem
 UNION ALL
 SELECT t.loottable_id, 'official loot from two sources', 'upstream now has its own'
   FROM loottable_entries AS t
-  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999
+  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901
   JOIN lootdrop_entries AS e ON e.lootdrop_id = u.lootdrop_id
- WHERE (t.lootdrop_id BETWEEN 1710003000 AND 1710003999 AND (e.item_id BETWEEN 106500 AND 106869 OR e.item_id BETWEEN 107001 AND 107065))
+ WHERE (t.lootdrop_id BETWEEN 1710003000 AND 1710003901 AND (e.item_id BETWEEN 106500 AND 106869 OR e.item_id BETWEEN 107001 AND 107065))
     OR (t.lootdrop_id BETWEEN 1710000036 AND 1710000055 AND e.item_id BETWEEN 103001 AND 103040)
 UNION ALL
 SELECT d.id, d.name, 'empty drop list'
   FROM lootdrop AS d
- WHERE d.id BETWEEN 1710003000 AND 1710003999
+ WHERE d.id BETWEEN 1710003000 AND 1710003901
    AND NOT EXISTS (SELECT 1 FROM lootdrop_entries AS e WHERE e.lootdrop_id = d.id);

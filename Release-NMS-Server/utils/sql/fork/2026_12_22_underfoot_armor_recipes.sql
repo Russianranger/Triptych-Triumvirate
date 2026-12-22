@@ -97,9 +97,9 @@ SELECT 1730000000 + 10 * (s.base + w.product) + n.k, 1711000000 + s.base + w.pro
  WHERE NOT EXISTS (SELECT 1 FROM tradeskill_recipe_entries AS e WHERE e.recipe_id = r.id);
 
 DELETE FROM tradeskill_recipe WHERE id IN (SELECT d.id FROM (
-  SELECT r.id FROM tradeskill_recipe AS r
+  SELECT DISTINCT r.id FROM tradeskill_recipe AS r
     JOIN tradeskill_recipe_entries AS p ON p.recipe_id = r.id AND p.successcount > 0 AND p.componentcount = 0
-    JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1719999999
+    JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1715103032
     JOIN tradeskill_recipe AS o ON o.id = q.recipe_id AND o.enabled = 1
     JOIN tradeskill_recipe_entries AS c ON c.recipe_id = o.id AND c.iscontainer = 1
    WHERE (r.id BETWEEN 1710049846 AND 1710049894 OR r.id BETWEEN 1710109080 AND 1710111795 OR r.id BETWEEN 1711109080 AND 1711111795)
@@ -120,12 +120,12 @@ SELECT i.id, i.Name, 'no recipe' AS problem
                      JOIN tradeskill_recipe AS r ON r.id = p.recipe_id
                      JOIN tradeskill_recipe_entries AS c ON c.recipe_id = p.recipe_id AND c.iscontainer = 1
                     WHERE p.item_id = i.id AND p.successcount > 0 AND p.componentcount = 0
-                      AND (i.id > s.high - 4 OR p.recipe_id NOT BETWEEN 1711000000 AND 1719999999))
+                      AND (i.id > s.high - 4 OR p.recipe_id NOT BETWEEN 1711000000 AND 1715103032))
 UNION ALL
 SELECT r.id, r.name, 'duplicate of an upstream recipe'
   FROM tradeskill_recipe AS r
   JOIN tradeskill_recipe_entries AS p ON p.recipe_id = r.id AND p.successcount > 0 AND p.componentcount = 0
-  JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1719999999
+  JOIN tradeskill_recipe_entries AS q ON q.item_id = p.item_id AND q.successcount > 0 AND q.recipe_id NOT BETWEEN 1710000000 AND 1715103032
   JOIN tradeskill_recipe AS o ON o.id = q.recipe_id AND o.enabled = 1
   JOIN tradeskill_recipe_entries AS c ON c.recipe_id = o.id AND c.iscontainer = 1
  WHERE (r.id BETWEEN 1710049846 AND 1710049894 OR r.id BETWEEN 1710109080 AND 1710111795 OR r.id BETWEEN 1711109080 AND 1711111795)

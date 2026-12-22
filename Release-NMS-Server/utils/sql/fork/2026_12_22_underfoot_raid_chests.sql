@@ -114,7 +114,8 @@ SELECT n.loottable_id, d.id, CASE WHEN p.k IN (5, 6) THEN c.clay WHEN p.k = 8 TH
   JOIN (SELECT 1 AS k UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) AS p ON p.k < 9 OR c.k > 12
   JOIN lootdrop AS d ON d.id = CASE WHEN p.k < 6 THEN 1710001000 + 10 * c.k + p.k WHEN p.k = 6 THEN 1710001900 + c.metal ELSE 1710001897 + p.k END
  WHERE NOT EXISTS (SELECT 1 FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 111000 AND 111884);
+                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 111000 AND 111884)
+   AND NOT EXISTS (SELECT 1 FROM loottable_entries AS x WHERE x.loottable_id = n.loottable_id AND x.lootdrop_id = d.id);
 
 -- The stand-ins (lootdrop 1520008330 for the first chest, then every second id) go,
 -- while they are still the release's own. The ids are unsigned, hence no subtraction.
@@ -126,8 +127,8 @@ DELETE FROM loottable_entries
 
 DELETE FROM loottable_entries
  WHERE lootdrop_id BETWEEN 1710001000 AND 1710001999
-   AND loottable_id IN (SELECT d.id FROM (SELECT t.loottable_id AS id FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                                           WHERE e.item_id BETWEEN 111000 AND 111884 AND t.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999) AS d);
+   AND loottable_id IN (SELECT d.id FROM (SELECT DISTINCT t.loottable_id AS id FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
+                                           WHERE e.item_id BETWEEN 111000 AND 111884 AND t.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901) AS d);
 
 -- VERIFY (read-only): lists chests without official loot, stand-ins still linked, chests that have it twice, and empty drop lists
 SELECT n.id, n.name, 'no official loot' AS problem
@@ -146,7 +147,7 @@ SELECT t.loottable_id, 'stand-in list', 'still linked'
 UNION ALL
 SELECT t.loottable_id, 'official loot from two sources', 'upstream now has its own'
   FROM loottable_entries AS t
-  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999
+  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901
   JOIN lootdrop_entries AS e ON e.lootdrop_id = u.lootdrop_id AND e.item_id BETWEEN 111000 AND 111884
  WHERE t.lootdrop_id BETWEEN 1710001000 AND 1710001999
 UNION ALL

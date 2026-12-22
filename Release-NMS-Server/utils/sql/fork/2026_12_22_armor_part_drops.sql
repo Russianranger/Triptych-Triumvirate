@@ -29,7 +29,7 @@ SELECT 1710000000 + 10 * t.k + p.k, i.id, 1, 0, CASE p.k WHEN 5 THEN CASE (i.id 
  WHERE NOT EXISTS (SELECT 1 FROM lootdrop_entries AS e WHERE e.lootdrop_id = 1710000000 + 10 * t.k + p.k);
 
 INSERT INTO loottable_entries (loottable_id, lootdrop_id, multiplier, droplimit, mindrop, probability)
-SELECT n.loottable_id, 1710000000 + m.part, 1, 1, 1, 33
+SELECT DISTINCT n.loottable_id, 1710000000 + m.part, 1, 1, 1, 33
   FROM (SELECT 1120002073 AS npc, 'an_ancient_bonegrinder' AS name, 13 AS part UNION ALL SELECT 1120002074, 'Battleguard_Gauntas', 11
         UNION ALL SELECT 1120002075, 'Blackblade_Lorkis', 11 UNION ALL SELECT 1120002076, 'Darkcoil_the_Constrictor', 12
         UNION ALL SELECT 1120002077, 'Festersting_the_Diminutive', 13 UNION ALL SELECT 1120002078, 'Fluttershade', 11
@@ -75,12 +75,13 @@ SELECT n.loottable_id, 1710000000 + m.part, 1, 1, 1, 33
         UNION ALL SELECT 1120002152, 'Beguiler_Chandra', 35) AS m
   JOIN npc_types AS n ON n.id = m.npc AND n.name = m.name AND n.loottable_id > 0
  WHERE NOT EXISTS (SELECT 1 FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 103001 AND 103040);
+                    WHERE t.loottable_id = n.loottable_id AND e.item_id BETWEEN 103001 AND 103040)
+   AND NOT EXISTS (SELECT 1 FROM loottable_entries AS x WHERE x.loottable_id = n.loottable_id AND x.lootdrop_id = 1710000000 + m.part);
 
 DELETE FROM loottable_entries
  WHERE lootdrop_id BETWEEN 1710000011 AND 1710000035
-   AND loottable_id IN (SELECT d.id FROM (SELECT t.loottable_id AS id FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
-                                           WHERE e.item_id BETWEEN 103001 AND 103040 AND t.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999) AS d);
+   AND loottable_id IN (SELECT d.id FROM (SELECT DISTINCT t.loottable_id AS id FROM loottable_entries AS t JOIN lootdrop_entries AS e ON e.lootdrop_id = t.lootdrop_id
+                                           WHERE e.item_id BETWEEN 103001 AND 103040 AND t.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901) AS d);
 
 -- Clay. The four materials that drop outside raids: 1 Stellite, 2 Celestrium,
 -- 3 Vitallium, 4 Damascite. Zones by number: 480 Brell's Rest, 481 Fungal Forest,
@@ -166,14 +167,14 @@ SELECT n.id, n.name, 'no essence' AS problem
 UNION ALL
 SELECT t.loottable_id, 'essence from two sources', 'upstream now has its own'
   FROM loottable_entries AS t
-  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1719999999
+  JOIN loottable_entries AS u ON u.loottable_id = t.loottable_id AND u.lootdrop_id NOT BETWEEN 1710000000 AND 1710003901
   JOIN lootdrop_entries AS e ON e.lootdrop_id = u.lootdrop_id AND e.item_id BETWEEN 103001 AND 103040
  WHERE t.lootdrop_id BETWEEN 1710000011 AND 1710000035
 UNION ALL
 SELECT i.id, i.Name, 'no fork drop list'
   FROM items AS i
  WHERE (i.id BETWEEN 103001 AND 103040 OR i.id BETWEEN 47573 AND 47600)
-   AND NOT EXISTS (SELECT 1 FROM lootdrop_entries AS e WHERE e.item_id = i.id AND e.lootdrop_id BETWEEN 1710000000 AND 1719999999)
+   AND NOT EXISTS (SELECT 1 FROM lootdrop_entries AS e WHERE e.item_id = i.id AND e.lootdrop_id BETWEEN 1710000000 AND 1710003901)
 UNION ALL
 SELECT m.k, 'clay material', 'no global loot row'
   FROM (SELECT 1 AS k UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4) AS m

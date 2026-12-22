@@ -1,6 +1,7 @@
 """F141 to F147, F150, F151. The level 80 to 85 content files on rows laid out like the release's:
 the formulas, a second run, later upstream content that does the same, and local changes."""
 from pathlib import Path
+import random
 import sqlite3
 import sys
 
@@ -140,19 +141,28 @@ ok("the later sets' extra wrists upgrade too, the first tier's come from the swa
    combine(db, R + 104350) == ({104342: 1, 103009: 1}, {104350: 1}, {103056}) and combine(db, R + 2000000 + 104342) == ({103356: 1}, {104342: 1}, {103078}))
 ok("every container is used up", db.execute("SELECT MIN(replace_container), MIN(nofail) FROM tradeskill_recipe").fetchone() == (1, 1))
 ok("a second run changes nothing", apply(db, fix) == 0)
+# a recipe added by hand afterwards gets the next automatic number
+mine = db.execute("INSERT INTO tradeskill_recipe (name) VALUES ('made here')").lastrowid
+db.executemany("INSERT INTO tradeskill_recipe_entries (recipe_id, item_id, successcount, componentcount, iscontainer) VALUES (?,?,?,?,?)",
+               [(mine, 103328, 1, 0, 0), (mine, 103049, 0, 1, 0), (mine, 103001, 0, 1, 0), (mine, 103062, 0, 0, 1)])
+apply(db, fix)
+ok("a local recipe with the next automatic number counts as local: it stays and ours goes", mine == 1715103033
+   and combine(db, mine) == ({103049: 1, 103001: 1}, {103328: 1}, {103062}) and combine(db, R + 103328) == ({}, {}, set()) and not left(db, fix))
 
 # ----- F143 essences and clay
 fix = load("armor_part_drops")
 db = fresh()
 db.executemany("INSERT INTO items (id, Name) VALUES (?,?)", [(i, "part %d" % i) for i in list(range(103001, 103041)) + list(range(47573, 47622))])
 db.executemany("INSERT INTO npc_types VALUES (?,?,?)", [(1120002073, "an_ancient_bonegrinder", 11), (1120002091, "Teacher's_Pet", 12),
-                                                         (1120002074, "someone_else", 13), (1120002110, "Borskar", 14)])
+                                                         (1120002074, "someone_else", 13), (1120002110, "Borskar", 14),
+                                                         (1120002075, "Blackblade_Lorkis", 15), (1120002078, "Fluttershade", 15)])
 db.execute("INSERT INTO lootdrop VALUES (900, 'upstream')")
 db.execute("INSERT INTO lootdrop_entries VALUES (900, 103012, 1, 0, 10, 1, 0, 0)")
 db.execute("INSERT INTO loottable_entries VALUES (14, 900, 1, 1, 1, 50)")
 apply(db, fix)
 drops = dict(db.execute("SELECT loottable_id, lootdrop_id FROM loottable_entries WHERE loottable_id IN (11,12,13) ORDER BY 1").fetchall())
 ok("the named monsters get the essence of their theme and prefix", drops == {11: 1710000013, 12: 1710000012})
+ok("two that share a loot table share one essence", db.execute("SELECT lootdrop_id FROM loottable_entries WHERE loottable_id=15").fetchall() == [(1710000011,)])
 ok("one with an upstream essence keeps only that", db.execute("SELECT lootdrop_id FROM loottable_entries WHERE loottable_id=14").fetchall() == [(900,)])
 ok("an essence list holds both kinds of its prefix", [r[0] for r in db.execute(
     "SELECT item_id FROM lootdrop_entries WHERE lootdrop_id=1710000013 ORDER BY 1")] == [103003, 103007])
@@ -212,6 +222,26 @@ ok("Crystallos: own tables, three items from Kerafyrm, a chest pointed elsewhere
     1710002091, 1710002092, 1710002093, 1710002901} and db.execute("SELECT loottable_id FROM npc_types WHERE id=446260").fetchone() == (77,))
 ok("no drop list is empty", db.execute("SELECT COUNT(*) FROM lootdrop d WHERE NOT EXISTS (SELECT 1 FROM lootdrop_entries e WHERE e.lootdrop_id=d.id)").fetchone() == (0,))
 ok("nothing left, and a second run changes nothing", not any(left(db, f) for f in (uf, sod, cry)) and not any(apply(db, f) for f in (uf, sod, cry)))
+full = chest(480250)
+db.execute("DELETE FROM loottable_entries WHERE loottable_id=1520008310 AND lootdrop_id BETWEEN 1710001001 AND 1710001004")
+apply(db, uf)
+ok("raid items taken off a chest by hand come back beside the clay that stayed", chest(480250) == full and not left(db, uf))
+# World does not start when a statement fails, so rows missing in any combination must not make one fail
+rnd, db.isolation_level, stopped = random.Random(85), None, []
+for trial in range(150):
+    db.execute("BEGIN")
+    for table, column in (("lootdrop", "id"), ("lootdrop_entries", "lootdrop_id"), ("loottable", "id"), ("loottable_entries", "lootdrop_id")):
+        share = rnd.choice((0, 0, .1, .5, 1))
+        for row, n in db.execute("SELECT rowid, %s FROM %s WHERE %s BETWEEN 1710000000 AND 1710003901" % (column, table, column)).fetchall():
+            if rnd.random() < share:
+                db.execute("DELETE FROM %s WHERE rowid=?" % table, (row,))
+    try:
+        for f in (uf, sod, cry, uf, sod, cry):
+            apply(db, f)
+    except sqlite3.Error as e:
+        stopped.append(str(e))
+    db.execute("ROLLBACK")
+ok("rows missing at random never make a statement fail" + "".join(" [%s]" % s for s in sorted(set(stopped))[:3]), not stopped)
 db.execute("INSERT INTO lootdrop_entries VALUES (901, 111000, 1, 0, 30, 1, 0, 0)")
 db.execute("INSERT INTO loottable_entries VALUES (1520008310, 901, 1, 1, 1, 100)")
 ok("a chest upstream fills later is reported", len(left(db, uf)) > 0)
