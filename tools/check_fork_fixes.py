@@ -1073,6 +1073,17 @@ FIXES = [
         review_if_present(S + "zone/zone_save_state.cpp", r"\b1213\b|[Dd]eadlock",
                           "upstream now handles save collisions; keep one of the two (F157)"),
     ]),
+    ("F158", "Deleting a bot deletes that bot, completely, and nobody else's things", [
+        absent(S + "zone/bot.cpp", r"bool Bot::DeletePet\(\)\s*\{\s*return false;"),
+        required(S + "zone/bot.cpp", r"~Rollback\(\) \{ database\.TransactionRollbackStrict\(\); \}"),
+        absent(S + "zone/bot_database.cpp", r"BotInventoriesRepository::DeleteOne\(database, bot_id\)"),
+        absent(S + "zone/bot_database.cpp", r"BotPetInventoriesRepository::DeleteOne\(database, saved_pet_index\)"),
+        required(S + "zone/bot_database.cpp", r"BotInventoriesRepository::TableName\(\), bot_id\s*\)\)\.Success\(\)"),
+        required(S + "zone/bot_database.cpp", r"return BotDataRepository::DeleteOne\(database, bot_id\) == 1;"),
+        exists("tools/fork_fixtures/cpp/test_bot_delete.cpp"),
+        review_if_present(S + "zone/bot_persistence.h", r"SavePetSnapshots = true",
+                          "bots' pets are saved now; check that a deleted bot takes its saved pet along (F158)"),
+    ]),
 ]
 
 

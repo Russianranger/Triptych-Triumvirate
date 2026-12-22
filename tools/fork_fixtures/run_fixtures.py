@@ -17,7 +17,8 @@ mocks of the server API and check what it does.
          ItemInstance::Initialize/ScaleItem/GetItem from common/item_instance.cpp,
          DBcore strict transactions from common/dbcore.cpp and dbcore.h,
          DatabaseUpdate::ApplyForkSchemaFixes and CreateBotTables from
-         common/database/, and the saving part of zone/zone_save_state.cpp
+         common/database/, the saving part of zone/zone_save_state.cpp, and
+         Bot::DeleteBot with the BotDatabase functions it calls
   sql/   fork SQL run against copies of the affected release rows (Python sqlite3)
 
 Each fixture prints "ok"/"FAIL" lines and exits non-zero on a failure. A
@@ -112,7 +113,7 @@ def main():
     cxx = shutil.which("g++") or shutil.which("clang++")
     cpp_dir = os.path.join(HERE, "cpp")
     if not cxx:
-        print("SKIPPED    11 C++ fixture(s): no g++ or clang++ on PATH")
+        print("SKIPPED    12 C++ fixture(s): no g++ or clang++ on PATH")
     else:
         with tempfile.TemporaryDirectory() as tmp:
             item_cpp = os.path.join(SERVER, "common", "item_instance.cpp")
@@ -140,6 +141,23 @@ def main():
                 extract(dbcore, r"void DBcore::TransactionRollbackStrict\(\)"),
                 extract(dbcore, r"bool DBcore::TransactionStrictFailed\(\) const"),
             ]
+            # Bot::DeleteBot, everything it calls in the database, and the repositories' real tables and keys
+            bot_cpp, bot_db = (os.path.join(SERVER, "zone", f) for f in ("bot.cpp", "bot_database.cpp"))
+            bot_delete = [extract(bot_cpp, r"bool Bot::DeletePet\(\)"), extract(bot_cpp, r"bool Bot::DeleteBot\(\)")] + [
+                extract(bot_db, r"bool BotDatabase::%s\(" % f) for f in (
+                    "DeleteBot", "DeleteItems", "DeleteTimers", "DeleteBuffs", "DeleteStance", "DeleteBotSettings",
+                    "DeleteBotBlockedBuffs", "DeleteInspectMessage", "LoadPetIndex", "DeletePetStats", "DeletePetBuffs",
+                    "DeletePetItems", "LoadHealRotationIDByBotID", "DeleteHealRotation")]
+            repositories = []
+            for name in ("inventories", "timers", "buffs", "stances", "settings", "blocked_buffs", "inspect_messages",
+                         "spell_settings", "pets", "pet_buffs", "pet_inventories", "heal_rotations",
+                         "heal_rotation_members", "heal_rotation_targets"):
+                with open(os.path.join(SERVER, "common", "repositories", "base", f"base_bot_{name}_repository.h"),
+                          encoding="utf-8", errors="replace") as fh:
+                    words = re.findall(r'static std::string (?:PrimaryKey|TableName)\(\)\s*\{\s*return std::string\("(\w+)"\);', fh.read())
+                key, table = words if len(words) == 2 else (None, None)
+                repositories.append(key and 'REPOSITORY(Bot%sRepository, "%s", "%s")' % (
+                    "".join(w.capitalize() for w in name.split("_")), table, key))
             # one attempt, then the repeats at the end of Zone::SaveZoneState as a function of their own
             save_cpp = os.path.join(SERVER, "zone", "zone_save_state.cpp")
             zone_save = [extract(save_cpp, r"static std::string ReplaceZoneState\("),
@@ -163,6 +181,10 @@ def main():
                 "bot_table_list.inc": extract(os.path.join(SERVER, "common", "database_schema.h"),
                                               r"static std::vector<std::string> GetBotTables\(\)"),
                 "zone_save.inc": zone_save,
+                "bot_delete.inc": None if None in bot_delete + repositories else "\n\n".join(bot_delete),
+                "bot_repositories.inc": None if None in repositories else "\n".join(repositories),
+                "bot_soft_delete.inc": extract(os.path.join(SERVER, "common", "repositories", "base", "base_bot_data_repository.h"),
+                                               r"static int DeleteOne\("),
                 "train_discipline.inc": extract(os.path.join(SERVER, "zone", "effects.cpp"), r"bool Client::TrainDiscipline\("),
                 "item_instance_scaling.inc": scaling,
                 # a stand-in ItemData field for every field those three functions use
@@ -183,7 +205,8 @@ def main():
                                 ("test_combine_ids.cpp", "combine_item_id.inc"),
                                 ("test_schema_fixes.cpp", "schema_fixes.inc"),
                                 ("test_bot_tables.cpp", "bot_tables.inc"),
-                                ("test_zone_save.cpp", "zone_save.inc")):
+                                ("test_zone_save.cpp", "zone_save.inc"),
+                                ("test_bot_delete.cpp", "bot_delete.inc")):
                 if needs and pieces[needs] is None:
                     failed |= report("cpp/" + test, 1, f"FAIL could not find the code for {needs} in the server source")
                     continue

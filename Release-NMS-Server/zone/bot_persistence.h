@@ -6,8 +6,8 @@
 #include <limits>
 
 namespace BotPersistence {
-	// Triptych disables both SavePetStats and DeletePet. Do not turn that
-	// deliberate opt-out into a failed character snapshot for every pet class.
+	// Triptych disables SavePetStats. Do not turn that deliberate opt-out
+	// into a failed character snapshot for every pet class.
 	inline constexpr bool SavePetSnapshots = false;
 
 	inline void Schedule(Timer &timer, int seconds)

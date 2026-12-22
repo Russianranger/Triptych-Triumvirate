@@ -1455,6 +1455,12 @@ bool Bot::DeleteBot()
 		return false;
 	}
 
+	// F158: the bot goes completely or not at all. After the commit there is nothing to roll back.
+	if (!database.TransactionBeginStrict().Success()) {
+		return false;
+	}
+	struct Rollback { ~Rollback() { database.TransactionRollbackStrict(); } } rollback;
+
 	if (!database.botdb.DeleteHealRotation(GetBotID())) {
 		return false;
 	}
@@ -1476,14 +1482,6 @@ bool Bot::DeleteBot()
 	if (!DeletePet()) {
 		bot_owner->Message(Chat::White, "Failed to delete pet for '%s'", GetCleanName());
 		return false;
-	}
-
-	if (GetGroup()) {
-		RemoveBotFromGroup(this, GetGroup());
-	}
-
-	if (GetRaid()) {
-		RemoveBotFromRaid(this);
 	}
 
 	if (!RuleB(Bots, BotSoftDeletes)) {
@@ -1510,10 +1508,28 @@ bool Bot::DeleteBot()
 		if (!database.botdb.DeleteBotBlockedBuffs(GetBotID())) {
 			return false;
 		}
+
+		if (!database.botdb.DeleteInspectMessage(GetBotID())) {
+			return false;
+		}
+
+		BotSpellSettingsRepository::DeleteWhere(content_db, fmt::format("bot_id = {}", GetBotID()));
 	}
 
 	if (!database.botdb.DeleteBot(GetBotID())) {
 		return false;
+	}
+
+	if (!database.TransactionCommitStrict().Success()) {
+		return false;
+	}
+
+	if (GetGroup()) {
+		RemoveBotFromGroup(this, GetGroup());
+	}
+
+	if (GetRaid()) {
+		RemoveBotFromRaid(this);
 	}
 
 	return true;
@@ -1638,10 +1654,13 @@ bool Bot::SavePet()
 		database.botdb.SavePetItems(GetBotID(), pet_items);
 }
 
+// Triptych does not save bots' pets, so usually nothing is stored. Saying "no" here stopped every
+// bot deletion (F158). Depop() takes care of the pet in the zone.
 bool Bot::DeletePet()
 {
-	return false;
-	// NUKED BY NMS
+	return database.botdb.DeletePetItems(GetBotID()) &&
+		database.botdb.DeletePetBuffs(GetBotID()) &&
+		database.botdb.DeletePetStats(GetBotID());
 }
 
 bool Bot::Process()
