@@ -110,7 +110,7 @@ def main():
     cxx = shutil.which("g++") or shutil.which("clang++")
     cpp_dir = os.path.join(HERE, "cpp")
     if not cxx:
-        print("SKIPPED    6 C++ fixture(s): no g++ or clang++ on PATH")
+        print("SKIPPED    7 C++ fixture(s): no g++ or clang++ on PATH")
     else:
         with tempfile.TemporaryDirectory() as tmp:
             item_cpp = os.path.join(SERVER, "common", "item_instance.cpp")
@@ -146,6 +146,7 @@ def main():
                 "checkhandin_body.inc": extract(os.path.join(SERVER, "zone", "npc.cpp"), r"bool NPC::CheckHandin\("),
                 "augment_check.inc": extract(os.path.join(SERVER, "zone", "client_packet.cpp"),
                                              r"enum class AugmentSocketCheck", r"void Client::Handle_OP_AugmentItem"),
+                "train_discipline.inc": extract(os.path.join(SERVER, "zone", "effects.cpp"), r"bool Client::TrainDiscipline\("),
                 "item_instance_scaling.inc": scaling,
                 # a stand-in ItemData field for every field those three functions use
                 "item_fields.inc": None if scaling is None else "".join(
@@ -160,7 +161,8 @@ def main():
                                 ("test_shroud.cpp", None),
                                 ("test_persistence.cpp", "persistence.inc"),
                                 ("test_dbcore_strict.cpp", "dbcore_strict.inc"),
-                                ("test_charm_scale.cpp", "item_instance_scaling.inc")):
+                                ("test_charm_scale.cpp", "item_instance_scaling.inc"),
+                                ("test_tomes.cpp", "train_discipline.inc")):
                 if needs and pieces[needs] is None:
                     failed |= report("cpp/" + test, 1, f"FAIL could not find the code for {needs} in the server source")
                     continue

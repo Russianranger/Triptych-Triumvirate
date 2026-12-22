@@ -140,7 +140,7 @@ logic. They run the fork's own files against mocks:
 |--------|--------|-------|
 | `lua/` | Lost Lumpling, Spy Reports and Frostfell, F05 (the Charm of Lore's scale), F13, F23, F26 (with the key and lock), F27/F100 (with the Bold's challenger), F36, F39, F48, F57, F67, F98, F99, F111, F114-F117 (F115 with Vrald's hand-ins), F120, F121, F125, F132-F136 (`eqmock.lua` stands in for the quest API) | `luajit`, `lua5.1`, `lua5.4` or `lua` (or `--lua PATH`, or `FORK_FIXTURES_LUA`) |
 | `perl/` | F05, F15 (Morvain), F70/F124 (the Nights of the Dead tasks), F73, F112 (with F77/F82), F113, F122 (all six ancestors), Arias and Haliax, F125 (Tenish, Kimem Saydel, the guild summons, the Elder Priest of Discord), F135 (new Toxxulia's player script), F139 (the Void loremasters), F148/F149 (the rune and gem trades) | `perl` |
-| `cpp/` | Bot snapshot and data bucket failure handling, strict transactions on a shared connection (`DBcore`), F19 (`CheckAugmentSocket`), F38/F79/F70 (`NPC::CheckHandin`), F44 (`aa_preview.h`), F131 (`ItemInstance` scaling), compiled on their own from the server source | `g++` or `clang++` (C++20) |
+| `cpp/` | Bot snapshot and data bucket failure handling, strict transactions on a shared connection (`DBcore`), F19 (`CheckAugmentSocket`), F38/F79/F70 (`NPC::CheckHandin`), F44 (`aa_preview.h`), F131 (`ItemInstance` scaling), F140 (`Client::TrainDiscipline`), compiled on their own from the server source | `g++` or `clang++` (C++20) |
 | `sql/` | Every fork SQL file on the release rows it changes, with its check query: F05, F26, F27, F70, F115, F122, F123, F133, Utenka, F138, and F141 to F147, F150 and F151 with upstream adding the same content later. The files are split the way the server splits them (F137) | Python's `sqlite3` |
 
 ```
