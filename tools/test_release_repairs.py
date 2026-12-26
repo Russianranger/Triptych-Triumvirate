@@ -19,7 +19,7 @@ from generate_fork_data_fixes import split_fix, statements
 
 TABLES = {"items", "npc_types", "tasks", "task_activities", "data_buckets",
           "doors", "spawn2", "spawnentry", "spawngroup", "zone", "db_version",
-          "merc_merchant_templates", "merc_merchant_template_entries", "merc_merchant_entries",
+          "merc_merchant_templates", "merc_merchant_template_entries", "merc_merchant_entries", "merc_templates", "merc_types",
           "pets", "pets_beastlord_data", "spells_new",
           "tradeskill_recipe", "tradeskill_recipe_entries", "loottable",
           "loottable_entries", "lootdrop", "lootdrop_entries", "global_loot",
@@ -225,16 +225,19 @@ def exercise(args, tmp):
     require(pets[3:], ["", "0", "0", "0", ""], "swarm pets, wards and familiars")
     print(f"{pets[0]} pet spells and {pets[1]} pet AA ranks without a pet after F138, none after F153", flush=True)
 
-    # F159: the liaison in the Bazaar has the list of the human one in the Plane of Knowledge, within MAX_MERC.
+    # F159: the liaison in the Bazaar has the Apprentice and Journeyman ones of the human list, within MAX_MERC.
     liaison = files["2026_12_26_bazaar_merc_liaison.sql"]
-    shop = ("SELECT COUNT(*) AS n FROM merc_merchant_entries m JOIN merc_merchant_template_entries l "
-            "ON l.merc_merchant_template_id=m.merc_merchant_template_id WHERE m.merchant_id={}")
-    mercs = session(["START TRANSACTION", shop.format(202096), *liaison[0], liaison[1], shop.format(1700000100),
-                     "ROLLBACK", shop.format(1700000100)])
-    require(mercs[1:], ["", mercs[0], "0"], "Bazaar liaison")
-    if not 1 <= int(mercs[0]) <= 100:
-        raise RuntimeError("the human list no longer fits the mercenary window: " + mercs[0])
-    print(f"the Bazaar liaison offers the {mercs[0]} human mercenaries", flush=True)
+    shop = ("SELECT COALESCE(SUM(g.proficiency_id<=2),0) AS lower, COALESCE(SUM(g.proficiency_id>2),0) AS upper, "
+            "MD5(GROUP_CONCAT(IF(g.proficiency_id<=2,l.merc_template_id,NULL) ORDER BY l.merc_merchant_template_entry_id)) AS mercs "
+            "FROM merc_merchant_entries m JOIN merc_merchant_template_entries l ON l.merc_merchant_template_id=m.merc_merchant_template_id "
+            "JOIN merc_templates t ON t.merc_template_id=l.merc_template_id JOIN merc_types g ON g.merc_type_id=t.merc_type_id "
+            "WHERE m.merchant_id={}")
+    mercs = [shown.split("\t") for shown in session(
+        ["START TRANSACTION", shop.format(202096), *liaison[0], liaison[1], shop.format(1700000100), "ROLLBACK", shop.format(1700000100)])]
+    require([mercs[1], mercs[2][1:], mercs[3][:2]], [[""], ["0", mercs[0][2]], ["0", "0"]], "Bazaar liaison")
+    if not 1 <= int(mercs[2][0]) <= 100 or int(mercs[0][1]) < 1:
+        raise RuntimeError("the human list has changed: " + str(mercs[0]))
+    print(f"the Bazaar liaison offers {mercs[2][0]} human mercenaries, without the {mercs[0][1]} Master and Legendary ones", flush=True)
 
     changed = session([
         "START TRANSACTION",

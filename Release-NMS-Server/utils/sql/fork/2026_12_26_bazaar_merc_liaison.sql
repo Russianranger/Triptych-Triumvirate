@@ -4,13 +4,16 @@
 -- Bazaar is open from the start, and mercenaries have stats from level 1.
 --
 -- Mercenary Captain Merrick stands outside the south wall of the east bank, on the way in
--- from the Nexus, near A Little Bird. He sells the list of the human liaisons in the Plane
--- of Knowledge (template 1), so tiers, prices and contract slots work as they do there.
+-- from the Nexus, near A Little Bird. He has a list of his own: the Apprentice and
+-- Journeyman mercenaries (proficiency 1 and 2) of the human liaisons in the Plane of
+-- Knowledge (list 1). Master and Legendary ones would be too strong from level 1 and stay
+-- with those liaisons. Tiers, prices and contract slots work as they do there.
+--
 -- Nothing is added while another liaison already stands in the Bazaar. A row that is there
 -- stays as it is, so he can be moved or given another list. A liaison with more than 100
 -- mercenaries shows none at all (MAX_MERC), so give him one list, not two.
 --
--- Ids: 1700000100 for the NPC, the spawn group and the spawn point.
+-- Ids: 1700000100 for the NPC, his list, the spawn group and the spawn point.
 
 INSERT INTO npc_types (id, name, lastname, level, race, class, bodytype, hp, gender, texture, size, face, luclin_hairstyle, luclin_haircolor,
                        luclin_eyecolor, luclin_eyecolor2, luclin_beardcolor, luclin_beard, findable, special_abilities)
@@ -18,16 +21,34 @@ SELECT 1700000100, 'Mercenary_Captain_Merrick', 'Human Mercenary Liaison', 99, 1
        '12,1^13,1^14,1^15,1^16,1^17,1^18,1^19,1^20,1^21,1^22,1^23,1^24,1^25,1^28,1^31,1^35,1^39,1^46,1'
   FROM merc_merchant_templates AS t
  WHERE t.merc_merchant_template_id = 1
-   AND EXISTS (SELECT 1 FROM merc_merchant_template_entries AS m WHERE m.merc_merchant_template_id = 1)
+   AND EXISTS (SELECT 1 FROM merc_merchant_template_entries AS e JOIN merc_templates AS m ON m.merc_template_id = e.merc_template_id
+                 JOIN merc_types AS g ON g.merc_type_id = m.merc_type_id WHERE e.merc_merchant_template_id = 1 AND g.proficiency_id IN (1, 2))
    AND NOT EXISTS (SELECT 1 FROM npc_types AS n WHERE n.id = 1700000100)
    AND NOT EXISTS (SELECT 1 FROM spawn2 AS s JOIN spawnentry AS e ON e.spawngroupID = s.spawngroupID JOIN npc_types AS n ON n.id = e.npcID
                     WHERE s.zone = 'bazaar' AND s.version = 0 AND n.class = 71);
 
-INSERT INTO merc_merchant_entries (merc_merchant_template_id, merchant_id)
-SELECT 1, n.id
+INSERT INTO merc_merchant_templates (merc_merchant_template_id, name, qglobal)
+SELECT 1700000100, 'Bazaar Mercenaries - Captain Merrick', ''
   FROM npc_types AS n
  WHERE n.id = 1700000100 AND n.class = 71
+   AND NOT EXISTS (SELECT 1 FROM merc_merchant_entries AS m WHERE m.merchant_id = 1700000100)
+   AND NOT EXISTS (SELECT 1 FROM merc_merchant_templates AS t WHERE t.merc_merchant_template_id = 1700000100);
+
+INSERT INTO merc_merchant_entries (merc_merchant_template_id, merchant_id)
+SELECT t.merc_merchant_template_id, n.id
+  FROM merc_merchant_templates AS t JOIN npc_types AS n ON n.id = 1700000100 AND n.class = 71
+ WHERE t.merc_merchant_template_id = 1700000100 AND t.name = 'Bazaar Mercenaries - Captain Merrick'
    AND NOT EXISTS (SELECT 1 FROM merc_merchant_entries AS m WHERE m.merchant_id = 1700000100);
+
+INSERT INTO merc_merchant_template_entries (merc_merchant_template_id, merc_template_id)
+SELECT o.merc_merchant_template_id, e.merc_template_id
+  FROM merc_merchant_entries AS o
+  JOIN merc_merchant_template_entries AS e ON e.merc_merchant_template_id = 1
+  JOIN merc_templates AS m ON m.merc_template_id = e.merc_template_id
+  JOIN merc_types AS g ON g.merc_type_id = m.merc_type_id AND g.proficiency_id IN (1, 2)
+ WHERE o.merchant_id = 1700000100 AND o.merc_merchant_template_id = 1700000100
+   AND NOT EXISTS (SELECT 1 FROM merc_merchant_template_entries AS x WHERE x.merc_merchant_template_id = 1700000100)
+ ORDER BY e.merc_merchant_template_entry_id;
 
 INSERT INTO spawngroup (id, name)
 SELECT 1700000100, 'bazaar_merc_liaison'
