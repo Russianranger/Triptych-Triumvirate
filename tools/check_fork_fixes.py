@@ -1084,6 +1084,12 @@ FIXES = [
         review_if_present(S + "zone/bot_persistence.h", r"SavePetSnapshots = true",
                           "bots' pets are saved now; check that a deleted bot takes its saved pet along (F158)"),
     ]),
+    ("F159", "A mercenary liaison stands in the Bazaar", [
+        required(S + "utils/sql/fork/2026_12_26_bazaar_merc_liaison.sql", r"INSERT INTO npc_types"),
+        exists("tools/fork_fixtures/sql/test_bazaar_merc_liaison.py"),
+        review_if_present(P + "NMS_progression_utils.pl", r"'bazaar'\s*=>",
+                          "the progression now gates the Bazaar, so its liaison is not there from the start (F159)"),
+    ]),
 ]
 
 

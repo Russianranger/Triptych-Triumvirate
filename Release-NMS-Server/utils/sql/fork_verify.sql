@@ -705,3 +705,16 @@ SELECT 'F155 unused task copy still on' AS `check`, tasks.id, tasks.title,
                  JOIN reward_option_entries e ON e.reward_set_id = s.reward_set_id
                  JOIN rewards r ON r.reward_id = e.reward_id
                 WHERE s.source_type = 2 AND s.source_id = tasks.id AND r.reward_type = 6);
+
+-- 2026_12_26_bazaar_merc_liaison.sql
+-- VERIFY (read-only): lists the parts there are while no liaison in the Bazaar has 1 to 100 mercenaries to offer
+SELECT 'F159 no working mercenary liaison in the Bazaar' AS `check`,
+       (SELECT COUNT(*) FROM npc_types AS n WHERE n.id = 1700000100 AND n.class = 71) AS liaison,
+       (SELECT COUNT(*) FROM merc_merchant_entries AS m JOIN merc_merchant_template_entries AS l ON l.merc_merchant_template_id = m.merc_merchant_template_id
+         WHERE m.merchant_id = 1700000100) AS mercenaries,
+       (SELECT COUNT(*) FROM spawn2 AS s JOIN spawnentry AS e ON e.spawngroupID = s.spawngroupID WHERE e.npcID = 1700000100) AS spawns
+  FROM DUAL
+ WHERE NOT EXISTS (SELECT 1 FROM spawn2 AS s JOIN spawnentry AS e ON e.spawngroupID = s.spawngroupID JOIN npc_types AS n ON n.id = e.npcID
+                    WHERE s.zone = 'bazaar' AND s.version = 0 AND n.class = 71
+                      AND (SELECT COUNT(*) FROM merc_merchant_entries AS m JOIN merc_merchant_template_entries AS l ON l.merc_merchant_template_id = m.merc_merchant_template_id
+                            WHERE m.merchant_id = n.id) BETWEEN 1 AND 100);
