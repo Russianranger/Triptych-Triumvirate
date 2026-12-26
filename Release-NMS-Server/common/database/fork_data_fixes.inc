@@ -2846,4 +2846,51 @@ SELECT 'F155 unused task copy still on' AS `check`, tasks.id, tasks.title,
                 WHERE s.source_type = 2 AND s.source_id = tasks.id AND r.reward_type = 6);
 )FORKSQL"),
 	},
+	{
+		"2026_12_26_bazaar_merc_liaison.sql",
+		{std::string(R"FORKSQL(INSERT INTO npc_types (id, name, lastname, level, race, class, bodytype, hp, gender, texture, size, face, luclin_hairstyle, luclin_haircolor,
+                       luclin_eyecolor, luclin_eyecolor2, luclin_beardcolor, luclin_beard, findable, special_abilities)
+SELECT 1700000100, 'Mercenary_Captain_Merrick', 'Human Mercenary Liaison', 99, 1, 71, 1, 10791, 0, 3, 6, 0, 0, 0, 0, 0, 0, 255, 1,
+       '12,1^13,1^14,1^15,1^16,1^17,1^18,1^19,1^20,1^21,1^22,1^23,1^24,1^25,1^28,1^31,1^35,1^39,1^46,1'
+  FROM merc_merchant_templates AS t
+ WHERE t.merc_merchant_template_id = 1
+   AND EXISTS (SELECT 1 FROM merc_merchant_template_entries AS m WHERE m.merc_merchant_template_id = 1)
+   AND NOT EXISTS (SELECT 1 FROM npc_types AS n WHERE n.id = 1700000100)
+   AND NOT EXISTS (SELECT 1 FROM spawn2 AS s JOIN spawnentry AS e ON e.spawngroupID = s.spawngroupID JOIN npc_types AS n ON n.id = e.npcID
+                    WHERE s.zone = 'bazaar' AND s.version = 0 AND n.class = 71))FORKSQL"),
+		 std::string(R"FORKSQL(INSERT INTO merc_merchant_entries (merc_merchant_template_id, merchant_id)
+SELECT 1, n.id
+  FROM npc_types AS n
+ WHERE n.id = 1700000100 AND n.class = 71
+   AND NOT EXISTS (SELECT 1 FROM merc_merchant_entries AS m WHERE m.merchant_id = 1700000100))FORKSQL"),
+		 std::string(R"FORKSQL(INSERT INTO spawngroup (id, name)
+SELECT 1700000100, 'bazaar_merc_liaison'
+  FROM npc_types AS n
+ WHERE n.id = 1700000100 AND n.class = 71
+   AND NOT EXISTS (SELECT 1 FROM spawngroup AS g WHERE g.id = 1700000100 OR g.name = 'bazaar_merc_liaison'))FORKSQL"),
+		 std::string(R"FORKSQL(INSERT INTO spawnentry (spawngroupID, npcID, chance)
+SELECT g.id, 1700000100, 100
+  FROM spawngroup AS g
+ WHERE g.id = 1700000100 AND g.name = 'bazaar_merc_liaison'
+   AND NOT EXISTS (SELECT 1 FROM spawnentry AS e WHERE e.spawngroupID = 1700000100))FORKSQL"),
+		 std::string(R"FORKSQL(INSERT INTO spawn2 (id, spawngroupID, zone, version, x, y, z, heading, respawntime, variance, pathgrid)
+SELECT 1700000100, e.spawngroupID, 'bazaar', 0, 100, -816, 3.13, 256, 640, 0, 0
+  FROM spawnentry AS e
+ WHERE e.spawngroupID = 1700000100 AND e.npcID = 1700000100
+   AND NOT EXISTS (SELECT 1 FROM spawn2 AS s WHERE s.id = 1700000100 OR s.spawngroupID = 1700000100))FORKSQL")},
+		"'merc_merchant_entries','npc_types','spawn2','spawnentry','spawngroup'",
+		false,
+		std::string(R"FORKSQL(-- VERIFY (read-only): lists the parts there are while no liaison in the Bazaar has 1 to 100 mercenaries to offer
+SELECT 'F159 no working mercenary liaison in the Bazaar' AS `check`,
+       (SELECT COUNT(*) FROM npc_types AS n WHERE n.id = 1700000100 AND n.class = 71) AS liaison,
+       (SELECT COUNT(*) FROM merc_merchant_entries AS m JOIN merc_merchant_template_entries AS l ON l.merc_merchant_template_id = m.merc_merchant_template_id
+         WHERE m.merchant_id = 1700000100) AS mercenaries,
+       (SELECT COUNT(*) FROM spawn2 AS s JOIN spawnentry AS e ON e.spawngroupID = s.spawngroupID WHERE e.npcID = 1700000100) AS spawns
+  FROM DUAL
+ WHERE NOT EXISTS (SELECT 1 FROM spawn2 AS s JOIN spawnentry AS e ON e.spawngroupID = s.spawngroupID JOIN npc_types AS n ON n.id = e.npcID
+                    WHERE s.zone = 'bazaar' AND s.version = 0 AND n.class = 71
+                      AND (SELECT COUNT(*) FROM merc_merchant_entries AS m JOIN merc_merchant_template_entries AS l ON l.merc_merchant_template_id = m.merc_merchant_template_id
+                            WHERE m.merchant_id = n.id) BETWEEN 1 AND 100);
+)FORKSQL"),
+	},
 };
